@@ -1,0 +1,1155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Making VNA and GPS Analysis Easier — Korent</title>
+  <meta name="description" content="Why VNA and GPS field measurements are harder than they need to be, and Korent's open Python toolkit that records one position-tagged Touchstone file per sweep from any NanoVNA, broken down file by file: what each piece of code does and the need it serves." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Korent" />
+  <meta property="og:title" content="Making VNA and GPS Analysis Easier — Korent" />
+  <meta property="og:description" content="Why VNA and GPS field measurements are harder than they need to be, and Korent's open Python toolkit that records one position-tagged Touchstone file per sweep from any NanoVNA, broken down file by file: what each piece of code does and the need it serves." />
+  <meta property="og:url" content="https://korent.org/rf-measurement" />
+  <meta property="og:image" content="https://korent.org/media/antenna-vna-782.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Exo+2:ital,wght@0,300;0,400;0,600;1,400&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="vendor/katex/katex.min.css" />
+  <script defer src="vendor/katex/katex.min.js"></script>
+  <script defer src="vendor/katex/contrib/auto-render.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --void:   #02040c;
+      --deep:   #050c24;
+      --text:   #e8f4ff;
+      --muted:  #93abc9;
+      --cyan:   #00d4ff;
+      --amber:  #ff9b4d;
+      --rule:   rgba(0, 212, 255, 0.16);
+      --measure: 44rem;
+    }
+    html { scroll-behavior: smooth; }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    body {
+      background: var(--void); color: var(--text);
+      font-family: 'Exo 2', system-ui, sans-serif; font-weight: 400;
+      font-size: 1.125rem; line-height: 1.68; overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--cyan); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+    a:hover { text-decoration-thickness: 2px; }
+    :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 2px; }
+    img, video, iframe { display: block; max-width: 100%; }
+    strong { font-weight: 600; color: #fff; }
+    em { font-style: italic; }
+
+    /* math */
+    .katex { position: relative; font-size: 1.06em; color: #f2f8ff; }
+    .katex-display { position: relative; margin: 1.1rem 0; padding: 0.2rem 0; overflow-x: auto; overflow-y: hidden; }
+    .katex-display > .katex { text-align: center; }
+
+    /* ───────── HERO ───────── */
+    #hero { position: relative; min-height: 86vh; display: flex; align-items: flex-end; overflow: hidden; }
+    #heroCanvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #hero::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(180deg, rgba(2,4,12,0) 35%, rgba(2,4,12,0.72) 72%, var(--void) 100%); }
+    .hero-inner { position: relative; z-index: 2; width: 100%; max-width: 74rem; margin: 0 auto; padding: 0 1.5rem 4.5rem; }
+    .brand { font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 1rem; letter-spacing: 0.32em; color: var(--cyan);
+      text-shadow: 0 0 14px rgba(0,212,255,0.6); margin-bottom: 1.4rem; }
+    .hero-q { font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: clamp(1.6rem, 3.4vw, 2.7rem); line-height: 1.18;
+      max-width: 30ch; letter-spacing: 0.01em; text-shadow: 0 0 30px rgba(0,120,255,0.45); }
+    .brand a { color: inherit; text-decoration: none; }
+    .question { margin-top: 1.2rem; font-size: 1.2rem; color: #fff; font-style: italic; max-width: 40rem; }
+    .abstract { max-width: 74rem; margin: 0 auto; padding: 0 1.5rem 3rem; }
+    .abstract-inner { max-width: 74rem; margin: 0 auto; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2.3fr) minmax(0,1fr); gap: 2.2rem; align-items: center; }
+    .abstract-text { text-align: center; }
+    .abs-fig { margin: 0; }
+    .abs-fig svg { width: 100%; height: auto; display: block; border: 1px solid var(--rule); background: var(--deep); }
+    .abs-fig svg text { font-family: 'Exo 2', sans-serif; font-size: 12px; fill: #c9dcf3; }
+    .abs-fig svg .pole { font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 13px; fill: #02040c; }
+    .abs-fig figcaption { margin-top: 0.6rem; font-size: 0.92rem; color: #c9dcf3; text-align: left; }
+    .abs-fig figcaption strong { color: #fff; }
+    @media (max-width: 960px) {
+      .abstract-inner { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+      .abstract-text { grid-column: 1 / -1; order: -1; }
+    }
+    @media (max-width: 560px) { .abstract-inner { grid-template-columns: minmax(0,1fr); } }
+    .bottomline { margin-top: 1.2rem; padding: 0.9rem 1.1rem; border: 1px solid rgba(0,212,255,0.45); background: rgba(0,212,255,0.06); color: #fff; }
+    .bottomline strong { color: var(--cyan); }
+    .abstract h2 { font-size: 1.15rem; margin-bottom: 0.8rem; }
+    .abstract p { color: #d6e6f8; }
+    .abstract p + p { margin-top: 1rem; }
+    .abstract .kw { margin-top: 1rem; font-size: 0.95rem; color: var(--muted); }
+    .hero-sub { margin-top: 1.4rem; max-width: 38rem; color: #c9dcf3; font-size: 1.15rem; }
+    .hero-links { margin-top: 2rem; display: flex; flex-wrap: wrap; gap: 0.8rem 1.6rem; font-weight: 600; }
+    .hero-links a { text-decoration: none; border-bottom: 1px solid rgba(0,212,255,0.5); padding-bottom: 2px; }
+    .hero-links a:hover { border-bottom-color: var(--cyan); }
+    .updated { margin-top: 1.6rem; font-size: 0.92rem; color: var(--muted); }
+
+    /* ───────── CONTENTS ───────── */
+    .contents { max-width: 74rem; margin: 0 auto; padding: 0 1.5rem 3rem; }
+    .contents ol { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.2rem 2rem;
+      border-top: 1px solid var(--rule); padding-top: 1.4rem; }
+    .contents a { display: flex; gap: 0.8rem; text-decoration: none; color: #c9dcf3; padding: 0.35rem 0; }
+    .contents a span { font-family: 'Orbitron', sans-serif; font-size: 0.85rem; color: var(--cyan); min-width: 3.6rem; padding-top: 0.15rem; }
+    .contents a:hover { color: #fff; }
+
+    /* ───────── LOGS ───────── */
+    main { max-width: 74rem; margin: 0 auto; padding: 0 1.5rem; }
+    .log { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 0 2.5rem; padding: 4.5rem 0; border-top: 1px solid var(--rule); }
+    .log-no { position: sticky; top: 2rem; align-self: start; font-family: 'Orbitron', sans-serif; line-height: 1.1; }
+    .log-no small { display: block; font-size: 0.85rem; font-weight: 500; color: var(--muted); }
+    .log-no b { display: block; font-size: 2.8rem; font-weight: 900; color: transparent; -webkit-text-stroke: 1px rgba(0,212,255,0.65); }
+    .log-body { max-width: var(--measure); }
+    .log-body.wide { max-width: 56rem; }
+    .log-body.wide > p, .log-body.wide > ul, .log-body.wide > ol, .log-body.wide > h3, .log-body.wide > .katex-block { max-width: var(--measure); }
+    h2 { font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: clamp(1.45rem, 2.6vw, 2rem); line-height: 1.2; margin-bottom: 0.9rem; }
+    h3 { font-family: 'Orbitron', sans-serif; font-weight: 500; font-size: 1.18rem; margin: 2.6rem 0 0.6rem; color: #d6ecff; }
+    p + p { margin-top: 1rem; }
+    ul.plain, ol.plain { margin: 1rem 0 0 1.25rem; }
+    ul.plain li, ol.plain li { margin-top: 0.5rem; padding-left: 0.3rem; }
+    .muted { color: var(--muted); }
+    .ref { font-size: 0.78em; vertical-align: 0.35em; text-decoration: none; padding: 0 0.1em; }
+    .why { color: #c9dcf3; }
+    p.why { margin-top: 1rem; }
+    .why::before { content: 'Why: '; font-weight: 600; color: var(--cyan); }
+
+    /* theorem-style blocks */
+    .thm { margin: 1.8rem 0; padding: 1rem 1.25rem 1.1rem; border-left: 3px solid var(--cyan); background: rgba(0,212,255,0.045); }
+    .thm.def { border-left-color: #8fb4ff; background: rgba(120,160,255,0.05); }
+    .thm.rem { border-left-color: rgba(147,171,201,0.6); background: rgba(147,171,201,0.05); }
+    .thm.ex  { border-left-color: var(--amber); background: rgba(255,155,77,0.05); }
+    .thm.hyp { border-left: 3px dashed var(--amber); background: rgba(255,155,77,0.04); }
+    .thm-h { font-weight: 600; color: #fff; }
+    .thm-h i { font-weight: 400; color: #c9dcf3; }
+    .thm .stmt { font-style: italic; }
+    .thm .stmt .katex { font-style: normal; }
+    .proof { margin-top: 1rem; }
+    .proof > .proof-h { font-style: italic; font-weight: 600; color: #fff; }
+    .qed { display: block; text-align: right; color: var(--cyan); margin-top: 0.3rem; }
+    .step { margin-top: 0.9rem; }
+    .step b { color: #fff; font-weight: 600; }
+
+    /* white boxes: rotor mechanics and dynamics derived with Claude AI, not yet verified */
+    .ai-block { margin: 2rem 0; padding: 1.3rem 1.4rem 1.4rem; border: 1px solid rgba(255,255,255,0.55); background: rgba(255,255,255,0.05); border-radius: 2px; }
+    .thm.ai { border: 1px solid rgba(255,255,255,0.55); border-left: 3px solid #fff; background: rgba(255,255,255,0.05); }
+    .ai-label { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.85rem; font-weight: 600; color: #fff; border: 1px solid rgba(255,255,255,0.7); border-radius: 99px; padding: 0.15rem 0.7rem; margin-bottom: 0.8rem; }
+    .ai-label::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: #fff; }
+    .ai-note { font-size: 0.98rem; color: #d6e6f8; margin-bottom: 0.4rem; }
+    .ai-block .thm { border-left-color: rgba(255,255,255,0.75); background: rgba(255,255,255,0.035); }
+    .ai-block > h3:first-of-type { margin-top: 1.2rem; }
+    .boxkey { display: grid; gap: 0.5rem; margin-top: 1.2rem; font-size: 1rem; color: #c9dcf3; }
+    .boxkey div { display: flex; gap: 0.8rem; align-items: center; }
+    .sw { flex: none; width: 2.2rem; height: 1.3rem; border-left: 3px solid; }
+    .sw.def { border-color: #8fb4ff; background: rgba(120,160,255,0.12); }
+    .sw.prop { border-color: var(--cyan); background: rgba(0,212,255,0.12); }
+    .sw.ex { border-color: var(--amber); background: rgba(255,155,77,0.12); }
+    .sw.rem { border-color: rgba(147,171,201,0.7); background: rgba(147,171,201,0.12); }
+    .sw.hyp { border-left-style: dashed; border-color: var(--amber); background: rgba(255,155,77,0.06); }
+    .sw.ai { border: 1px solid rgba(255,255,255,0.7); border-left: 3px solid #fff; background: rgba(255,255,255,0.1); }
+    td.buy a { white-space: nowrap; }
+    .wire-note { font-size: 0.95rem; color: var(--muted); margin-top: 0.8rem; }
+
+    /* status tags */
+    .status { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.9rem; font-weight: 600; padding: 0.2rem 0.7rem;
+      border-radius: 99px; border: 1px solid; margin-bottom: 1.1rem; }
+    .status::before { content: ''; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; }
+    .s-measured { color: var(--cyan); border-color: rgba(0,212,255,0.45); }
+    .s-uncal    { color: var(--amber); border-color: rgba(255,155,77,0.5); }
+    .s-model    { color: #8fb4ff; border-color: rgba(143,180,255,0.5); border-style: dashed; }
+    .s-ai       { color: #fff; border-color: rgba(255,255,255,0.7); }
+    .s-model::before { background: transparent; border: 1.5px solid currentColor; }
+    .s-open     { color: var(--amber); border-color: rgba(255,155,77,0.5); }
+    .s-open::before { background: transparent; border: 1.5px solid currentColor; }
+    .s-planned  { color: #b9c9de; border-color: rgba(185,201,222,0.4); }
+    .s-planned::before { background: transparent; border: 1.5px solid currentColor; }
+    .s-idea     { color: #b9c9de; border-color: rgba(185,201,222,0.4); border-style: dashed; }
+    .s-idea::before { background: transparent; border: 1.5px dashed currentColor; }
+    .legend { display: flex; flex-wrap: wrap; gap: 0.6rem 0.8rem; margin: 1.2rem 0 0.4rem; }
+    .legend .status { margin: 0; }
+    .legend-defs { margin-top: 0.8rem; font-size: 1rem; color: #c9dcf3; }
+    .legend-defs dt { display: inline; font-weight: 600; color: #fff; }
+    .legend-defs dd { display: inline; margin: 0; }
+    .legend-defs div + div { margin-top: 0.3rem; }
+
+    /* media slots */
+    .media-row { display: grid; gap: 1.2rem; margin: 2rem 0 0.4rem; }
+    .media-row.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    figure.media { margin: 0; }
+    .media-frame { position: relative; aspect-ratio: 16 / 9; background: var(--deep); border: 1px solid var(--rule); overflow: hidden; }
+    .media-frame.photo { aspect-ratio: 4 / 3; }
+    .media-frame img, .media-frame video, .media-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; }
+    .media-frame video { object-fit: contain; background: #000; }
+    .media-empty { position: absolute; inset: 0.7rem; border: 1.5px dashed rgba(0,212,255,0.32); display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 0.5rem; text-align: center; padding: 1rem; color: var(--muted); font-size: 0.95rem; }
+    .media-empty svg { width: 2.1rem; height: 2.1rem; stroke: rgba(0,212,255,0.7); fill: none; stroke-width: 1.5; }
+    .media-empty code { font-family: inherit; color: #d6ecff; background: rgba(0,212,255,0.08); padding: 0.05rem 0.4rem; border-radius: 3px; word-break: break-all; }
+    figcaption { margin-top: 0.6rem; font-size: 0.95rem; color: var(--muted); }
+
+    /* tables */
+    .table-wrap { position: relative; margin: 1.6rem 0 0.4rem; overflow-x: auto; border: 1px solid var(--rule); }
+    table { width: 100%; border-collapse: collapse; font-size: 1rem; font-variant-numeric: tabular-nums; }
+    caption { text-align: left; padding: 0.8rem 1rem; color: var(--muted); font-size: 0.95rem; caption-side: bottom; border-top: 1px solid var(--rule); }
+    th, td { text-align: left; padding: 0.65rem 1rem; border-bottom: 1px solid rgba(0,212,255,0.08); vertical-align: top; }
+    thead th { font-weight: 600; color: #fff; background: var(--deep); border-bottom: 1px solid var(--rule); }
+    td.num, th.num { text-align: right; white-space: nowrap; }
+    tr.flag td { color: var(--muted); }
+    .pos { color: var(--cyan); }
+    .neg { color: var(--amber); }
+
+    .diagram { margin: 2rem 0 0.4rem; padding: 1.2rem 1rem 0.6rem; border: 1px solid var(--rule); background: var(--deep); }
+    .diagram svg { width: 100%; height: auto; }
+    .diagram text { font-family: 'Exo 2', sans-serif; fill: #c9dcf3; font-size: 13px; }
+
+    .finding { border-left: 2px solid var(--cyan); padding: 0.2rem 0 0.2rem 1.1rem; margin-top: 1.4rem; }
+    .finding.amber { border-left-color: var(--amber); }
+
+    ol.next { list-style: none; counter-reset: n; margin-top: 1.4rem; }
+    ol.next > li { counter-increment: n; display: grid; grid-template-columns: 2.2rem minmax(0, 1fr); gap: 0 0.6rem; padding: 1.1rem 0; border-top: 1px solid rgba(0,212,255,0.08); }
+    ol.next > li::before { content: counter(n); font-family: 'Orbitron', sans-serif; font-weight: 700; color: var(--cyan); padding-top: 0.1rem; }
+    ol.next strong { display: block; }
+
+    /* conversation */
+    form.talk { margin-top: 2.2rem; display: grid; gap: 1.1rem; padding: 1.6rem; border: 1px solid var(--rule); background: var(--deep); }
+    form.talk label { display: grid; gap: 0.35rem; font-weight: 600; font-size: 1rem; }
+    form.talk .opt { font-weight: 400; color: var(--muted); }
+    form.talk input, form.talk select, form.talk textarea {
+      font: inherit; font-size: 1rem; color: var(--text); background: var(--void); border: 1px solid rgba(0,212,255,0.3);
+      border-radius: 3px; padding: 0.7rem 0.8rem; width: 100%; }
+    form.talk textarea { min-height: 9rem; resize: vertical; }
+    form.talk input:focus, form.talk select:focus, form.talk textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(0,212,255,0.18); }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.1rem; }
+    button.send { justify-self: start; font: inherit; font-weight: 600; font-size: 1rem; color: #001018; background: var(--cyan); border: 0;
+      border-radius: 3px; padding: 0.75rem 1.5rem; cursor: pointer; }
+    button.send:hover { box-shadow: 0 0 18px rgba(0,212,255,0.55); }
+    .hp { position: absolute; left: -9999px; }
+    .sent-note { display: none; margin-top: 1.4rem; padding: 0.9rem 1.1rem; border: 1px solid rgba(0,212,255,0.45); color: #fff; }
+    .sent-note.show { display: block; }
+    .form-fine { font-size: 0.92rem; color: var(--muted); }
+
+    /* footer */
+    footer { margin-top: 3rem; border-top: 1px solid var(--rule); background: #01020a; }
+    .foot { max-width: 74rem; margin: 0 auto; padding: 3.5rem 1.5rem 2.5rem; display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 2.5rem; font-size: 1rem; color: #c9dcf3; }
+    .foot h2 { font-size: 1.05rem; margin-bottom: 0.8rem; color: #fff; }
+    .foot ul { list-style: none; }
+    .foot li + li { margin-top: 0.4rem; }
+    .refs { max-width: 74rem; margin: 0 auto; padding: 2rem 1.5rem 2.5rem; border-top: 1px solid rgba(0,212,255,0.08); }
+    .refs h2 { font-size: 1.05rem; margin-bottom: 0.4rem; }
+    .refs p.muted { font-size: 0.95rem; }
+    .refs ol { margin: 1rem 0 0 1.3rem; font-size: 0.95rem; color: #b6c8de; }
+    .refs li { margin-top: 0.5rem; padding-left: 0.3rem; }
+    .copy { text-align: center; font-size: 0.85rem; color: #5f7593; padding: 0 1.5rem 2rem; }
+
+    @media (max-width: 860px) {
+      .log { grid-template-columns: minmax(0, 1fr); padding: 3.2rem 0; }
+      .log-no { position: static; display: flex; align-items: baseline; gap: 0.6rem; margin-bottom: 0.8rem; }
+      .log-no b { font-size: 2.2rem; }
+      .media-row.two { grid-template-columns: minmax(0, 1fr); }
+      .foot { grid-template-columns: 1fr; gap: 2rem; }
+      .row2 { grid-template-columns: 1fr; }
+      #hero { min-height: 78vh; }
+    }
+    @media (max-width: 480px) {
+      body { font-size: 1.05rem; }
+      th, td { padding: 0.55rem 0.7rem; }
+      form.talk { padding: 1.1rem; }
+      .thm { padding: 0.9rem 0.9rem 1rem; }
+      .katex { font-size: 0.95em; }
+    }
+    @media (max-width: 860px) {
+      /* equation numbers sit after the equation (and scroll with it) instead of overlapping it */
+      .katex-display > .katex > .katex-html { display: inline-flex; align-items: center; white-space: nowrap; }
+      .katex-display > .katex { text-align: left; }
+      .katex-display .tag { position: static !important; margin-left: 1.2em; }
+    }
+
+    /* code listings */
+    pre.code { margin: 1.2rem 0 0.4rem; padding: 0.9rem 1rem; overflow-x: auto; background: var(--deep); border: 1px solid var(--rule);
+      font-family: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; font-size: 0.8rem; line-height: 1.55; color: #d6ecff; white-space: pre;
+      scrollbar-color: rgba(0,212,255,0.35) var(--deep); scrollbar-width: thin; }
+
+    /* recorded-data stat tiles and chart */
+    .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin: 1.4rem 0 0.4rem; }
+    .stat { padding: 1rem 1.1rem; border: 1px solid var(--rule); background: var(--deep); }
+    .stat b { display: block; font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: 1.7rem; color: #fff; line-height: 1.2; }
+    .stat .stat-txt { display: block; margin-top: 0.35rem; font-size: 0.95rem; color: #c9dcf3; line-height: 1.5; }
+    .chart-fig { margin: 1.6rem 0 0.4rem; padding: 1rem 1rem 0.8rem; border: 1px solid var(--rule); background: var(--deep); }
+    .chart-title { font-weight: 600; color: #fff; font-size: 1rem; margin-bottom: 0.6rem; }
+    .chart-wrap { position: relative; }
+    svg.chart { width: 100%; height: auto; display: block; }
+    svg.chart .grid { stroke: rgba(147,171,201,0.16); stroke-width: 1; }
+    svg.chart .axis { stroke: rgba(147,171,201,0.5); stroke-width: 1; }
+    svg.chart .tick { font-family: 'Exo 2', sans-serif; font-size: 12px; fill: #93abc9; font-variant-numeric: tabular-nums; }
+    svg.chart .axlabel { font-family: 'Exo 2', sans-serif; font-size: 13px; fill: #c9dcf3; }
+    svg.chart .band { fill: rgba(0,212,255,0.22); stroke: none; }
+    svg.chart .line { fill: none; stroke: #00d4ff; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    svg.chart .cross { stroke: rgba(201,220,243,0.55); stroke-width: 1; stroke-dasharray: 3 3; }
+    svg.chart .dot { fill: #00d4ff; stroke: var(--deep); stroke-width: 2; }
+    svg.chart .hit { fill: transparent; cursor: crosshair; }
+    .tip { position: absolute; pointer-events: none; padding: 0.45rem 0.65rem; background: #01020a; border: 1px solid rgba(0,212,255,0.45);
+      border-radius: 4px; font-size: 0.85rem; color: #e8f4ff; line-height: 1.45; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .tip .k { color: #93abc9; }
+    .chart-table { margin-top: 0.8rem; }
+    .chart-table summary { cursor: pointer; color: var(--cyan); font-size: 0.95rem; }
+    .chart-table .table-wrap { max-height: 22rem; overflow-y: auto; }
+    @media (max-width: 700px) { .stats { grid-template-columns: minmax(0, 1fr); } }
+    .s-need { color: #8fb4ff; border-color: rgba(143,180,255,0.5); }
+    code { font-family: ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace; font-size: 0.9em; color: #d6ecff; }
+  </style>
+
+<style>
+  /* Support box (top right, every page) */
+  .kr-support { position: fixed; top: 14px; right: 14px; z-index: 1000; display: flex; align-items: center; gap: 0.55rem;
+    padding: 0.5rem 0.85rem 0.5rem 0.65rem; border-radius: 14px; text-decoration: none;
+    background: rgba(5,12,36,0.88); border: 1px solid rgba(0,212,255,0.45); backdrop-filter: blur(8px);
+    box-shadow: 0 0 16px rgba(0,180,255,0.25); font-family: 'Exo 2', system-ui, sans-serif; line-height: 1.2;
+    transition: transform 0.2s ease, box-shadow 0.2s ease; }
+  .kr-support:hover, .kr-support:focus-visible { transform: translateY(-2px); box-shadow: 0 0 24px rgba(0,212,255,0.5); }
+  .kr-support .kr-heart { width: 1.7rem; height: 1.7rem; flex: none; border-radius: 50%; display: grid; place-items: center;
+    background: rgba(255,155,77,0.16); }
+  .kr-support .kr-heart svg { width: 0.95rem; height: 0.95rem; fill: #ff9b4d; }
+  .kr-support .kr-t1 { display: block; font-size: 0.82rem; font-weight: 600; color: #fff; }
+  .kr-support .kr-t2 { display: block; font-size: 0.7rem; color: #93abc9; }
+  .kr-support.kr-below-nav { top: 66px; }
+  @media (max-width: 600px) {
+    .kr-support { top: 10px; right: 10px; padding: 0.4rem 0.7rem 0.4rem 0.45rem; gap: 0.4rem; }
+    .kr-support .kr-t2, .kr-support .kr-long { display: none; }
+    .kr-support .kr-heart { width: 1.4rem; height: 1.4rem; }
+    .kr-support.kr-below-nav { top: 60px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .kr-support { transition: none; } }
+</style>
+</head>
+<body>
+<a class="kr-support" href="https://gofund.me/8f9718211" target="_blank" rel="noopener" aria-label="Support the research on GoFundMe (opens in a new tab)">
+  <span class="kr-heart" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.6 1.1 4.3 2.4h2c.7-1.3 2.2-2.4 4.3-2.4 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/></svg></span>
+  <span><span class="kr-t1">Support<span class="kr-long"> the research</span></span><span class="kr-t2">Fund a year of R&amp;D on GoFundMe</span></span>
+</a>
+
+
+<!-- ═════════════ HERO ═════════════ -->
+<header id="hero">
+  <canvas id="heroCanvas" aria-hidden="true"></canvas>
+  <div class="hero-inner">
+    <p class="brand"><a href="https://github.com/Eodymy">← KORENT</a></p>
+    <h1 class="hero-q">Making VNA and GPS Analysis Easier: A One-Button Logger for Position-Tagged RF Sweeps</h1>
+    <p class="question">Can measuring what a device does to radio signals, and where it was when you measured it, be as simple as pressing one button?</p>
+    <p class="hero-sub">Korent open project notebook. Why field measurements with a vector network analyzer and a GPS are harder than they need to be, and the small open Python toolkit we built to fix that, broken down file by file: what each piece of code does and the need it serves.</p>
+    <p class="hero-links">
+      <a href="#log-1">Start with the need</a>
+      <a href="#log-3">Jump to the code</a>
+      <a href="#log-11">Join the conversation</a>
+    </p>
+    <p class="updated">Last updated <time datetime="2026-10-19">October 19, 2026</time></p>
+  </div>
+</header>
+
+<section class="abstract" aria-labelledby="h-abstract">
+  <div class="abstract-inner">
+    <figure class="abs-fig">
+      <svg viewBox="0 0 260 200" role="img" aria-label="Before: the VNA app writes a sweep file and a GPS logger writes a separate track file; the two have to be matched by timestamp by hand.">
+        <rect x="10" y="22" width="92" height="34" fill="none" stroke="#00d4ff" stroke-width="1.5"/>
+        <text x="22" y="44">VNA app</text>
+        <rect x="10" y="118" width="92" height="34" fill="none" stroke="#00d4ff" stroke-width="1.5"/>
+        <text x="20" y="140">GPS logger</text>
+        <rect x="150" y="22" width="100" height="34" fill="none" stroke="rgba(201,220,243,0.6)"/>
+        <text x="160" y="44">sweep files</text>
+        <rect x="150" y="118" width="100" height="34" fill="none" stroke="rgba(201,220,243,0.6)"/>
+        <text x="162" y="140">track file</text>
+        <line x1="104" y1="39" x2="144" y2="39" stroke="#00d4ff" stroke-width="1.5"/><polygon points="142,35 150,39 142,43" fill="#00d4ff"/>
+        <line x1="104" y1="135" x2="144" y2="135" stroke="#00d4ff" stroke-width="1.5"/><polygon points="142,131 150,135 142,139" fill="#00d4ff"/>
+        <line x1="200" y1="58" x2="200" y2="116" stroke="#ff9b4d" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <text x="206" y="82" fill="#ff9b4d">match</text>
+        <text x="206" y="96" fill="#ff9b4d">by hand</text>
+        <text x="10" y="186">two programs, two files, one guess</text>
+      </svg>
+      <figcaption><strong>Before.</strong> The analyzer and the GPS each log on their own. Working out where each sweep was taken means lining up two files by their timestamps afterwards.</figcaption>
+    </figure>
+    <div class="abstract-text">
+      <h2 id="h-abstract">Abstract</h2>
+      <p>Low-cost vector network analyzers (VNAs) such as the NanoVNA and LiteVNA have made it cheap to measure what an antenna, cable or filter does to a radio signal. Taking those measurements out into the world is still hard. The usual PC software is a desktop app built for a bench. Different analyzer models speak different protocols. A GPS receiver logs to its own file, so matching each sweep to where it was taken is left to the person afterwards.</p>
+      <p>This notebook breaks down a small Python toolkit we built to remove those steps. It runs on Linux and on a Raspberry Pi, finds whichever NanoVNA is plugged in, and with one button writes one standard Touchstone file per sweep, with the GPS fix from that moment at the top of the file. Each log covers one piece of the code and the need it serves.</p>
+      <p>The VNA side is tested on three analyzers: a LiteVNA at 5.86 sweeps per second, a NanoVNA-H, and a NanoVNA-F V2 clone whose faulty firmware the toolkit now detects and refuses to record. The GPS side connects to the receiver on the Pi but hasn't produced a fix yet. The software was written with help from Claude AI and tested against the real hardware at each step.</p>
+      <p class="kw">Keywords: NanoVNA, LiteVNA, vector network analyzer, GPS, GNSS, Raspberry Pi, Touchstone, field measurement, Python</p>
+    </div>
+    <figure class="abs-fig">
+      <svg viewBox="0 0 260 200" role="img" aria-label="After: one Record button writes one file per sweep, with the GPS fix at the top and the S-parameters below.">
+        <rect x="10" y="74" width="74" height="40" rx="6" fill="rgba(0,212,255,0.14)" stroke="#00d4ff" stroke-width="1.5"/>
+        <text x="24" y="99">Record</text>
+        <line x1="86" y1="94" x2="122" y2="94" stroke="#00d4ff" stroke-width="1.5"/><polygon points="120,90 128,94 120,98" fill="#00d4ff"/>
+        <rect x="130" y="30" width="120" height="128" fill="none" stroke="rgba(201,220,243,0.6)"/>
+        <rect x="130" y="30" width="120" height="34" fill="rgba(255,155,77,0.16)"/>
+        <text x="138" y="52" fill="#ff9b4d">! GPS fix</text>
+        <text x="138" y="84">S-parameters</text>
+        <line x1="138" y1="98" x2="240" y2="98" stroke="rgba(201,220,243,0.35)"/>
+        <line x1="138" y1="112" x2="230" y2="112" stroke="rgba(201,220,243,0.35)"/>
+        <line x1="138" y1="126" x2="236" y2="126" stroke="rgba(201,220,243,0.35)"/>
+        <line x1="138" y1="140" x2="226" y2="140" stroke="rgba(201,220,243,0.35)"/>
+        <text x="138" y="176">capture_….s2p</text>
+        <text x="10" y="186">one button, one file per sweep</text>
+      </svg>
+      <figcaption><strong>After.</strong> One button. Every sweep is saved as its own standard file, with the GPS fix from that moment written at the top.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<nav class="contents" aria-label="Logs">
+  <ol>
+    <li><a href="#log-1"><span>Log 1</span>The need</a></li>
+    <li><a href="#log-2"><span>Log 2</span>The toolkit at a glance</a></li>
+    <li><a href="#log-3"><span>Log 3</span>litevna.py: the LiteVNA driver</a></li>
+    <li><a href="#log-4"><span>Log 4</span>nanovna_classic.py: older NanoVNAs</a></li>
+    <li><a href="#log-5"><span>Log 5</span>nanovna.py: plug in any NanoVNA</a></li>
+    <li><a href="#log-6"><span>Log 6</span>gps_dr.py: reading the GPS</a></li>
+    <li><a href="#log-7"><span>Log 7</span>capture_combined.py: one button, one file per sweep</a></li>
+    <li><a href="#log-8"><span>Log 8</span>The other tools</a></li>
+    <li><a href="#log-9"><span>Log 9</span>Setting up a Pi with no internet</a></li>
+    <li><a href="#log-10"><span>Log 10</span>What's next</a></li>
+    <li><a href="#log-11"><span>Log 11</span>Join the conversation</a></li>
+  </ol>
+</nav>
+
+<main>
+
+  <!-- ═════════════ READING GUIDE ═════════════ -->
+  <section class="log" aria-labelledby="h-read">
+    <div class="log-no" aria-hidden="true"><small>Read me</small></div>
+    <div class="log-body">
+      <h2 id="h-read">How to read this notebook</h2>
+      <p>Logs 1 and 2 set out the problem and give an overview of the toolkit. Logs 3 to 9 each cover one part of it: the need it answers, what the code does function by function, and real output from testing on hardware. Every log carries a tag that says how far along that part is.</p>
+      <div class="legend">
+        <span class="status s-need">Overview</span>
+        <span class="status s-measured">Tested on hardware</span>
+        <span class="status s-uncal">Partly working</span>
+        <span class="status s-open">Not working yet</span>
+        <span class="status s-planned">Planned</span>
+      </div>
+      <dl class="legend-defs">
+        <div><dt>Overview:</dt> <dd>background, not code.</dd></div>
+        <div><dt>Tested on hardware:</dt> <dd>run against the real device, with the output checked.</dd></div>
+        <div><dt>Partly working:</dt> <dd>runs, but one part isn't confirmed yet.</dd></div>
+        <div><dt>Not working yet:</dt> <dd>written and connected, but not producing results yet.</dd></div>
+        <div><dt>Planned:</dt> <dd>the next steps, in order.</dd></div>
+      </dl>
+      <h3>Box colours</h3>
+      <div class="boxkey">
+        <div><span class="sw def"></span>The need: what a part of the toolkit is for.</div>
+        <div><span class="sw prop"></span>The code: what it does, function by function.</div>
+        <div><span class="sw ex"></span>Real output from a test on hardware.</div>
+        <div><span class="sw rem"></span>Note: a problem we hit, or a detail worth knowing.</div>
+      </div>
+      <p style="margin-top:1.2rem">The software was written with help from Claude AI. Each part was tested against the real hardware before we relied on it, and the problems those tests turned up are in the logs. If we get something wrong, we'll correct it here in the open and say what changed.</p>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 1 ═════════════ -->
+  <section class="log" id="log-1" aria-labelledby="h1">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>1</b></div>
+    <div class="log-body wide">
+      <span class="status s-need">Overview</span>
+      <h2 id="h1">The need</h2>
+      <p>A vector network analyzer sends a signal into a device and measures what comes back and what gets through, at each frequency. That tells you how well an antenna is matched, how much a cable loses, or what a filter passes. Bench VNAs stay on the bench. The small battery-powered NanoVNA family can be carried, or flown, which opens up a different kind of measurement: how a device's response changes as it moves.</p>
+      <p>That only works if every sweep comes with the place it was taken. When we tried to do it, the hard part wasn't the radio. It was everything around it.</p>
+
+      <div class="thm def">
+        <p><span class="thm-h">Need 1.1 <i>(the two numbers a VNA gives you)</i>.</span> At each frequency, \(S_{11}\) is the fraction of the signal sent into port 1 that reflects back, and \(S_{21}\) is the fraction that arrives at port 2. Both are complex numbers: a size and a phase shift. In decibels, the return loss is</p>
+        $$\text{RL} = -20\log_{10}|S_{11}|. \tag{1.1}$$
+        <p>A well-matched antenna reflects little (high return loss). An open or shorted cable reflects everything (\(|S_{11}| = 1\), 0 dB).<a class="ref" href="#ref-1">[1]</a></p>
+      </div>
+
+      <div class="thm def">
+        <p><span class="thm-h">Need 1.2 <i>(a position-tagged sweep)</i>.</span> What we want from every measurement: the list of frequencies with \(S_{11}\) and \(S_{21}\) at each, saved together with the GPS fix (position, accuracy, time) taken at the same moment, in a format any RF tool can open.</p>
+      </div>
+
+      <h3>What stands in the way, and what answers it</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">The need</th><th scope="col">Why it's hard today</th><th scope="col">What answers it</th></tr></thead>
+          <tbody>
+            <tr><td>Run the analyzer from a small Linux computer, without vendor desktop software</td><td>The PC program we started with, Solver64, is Windows-only, and a desktop app doesn't suit a Raspberry Pi strapped to something moving.</td><td><a href="#log-3">litevna.py</a>, <a href="#log-4">nanovna_classic.py</a></td></tr>
+            <tr><td>Work with whichever NanoVNA is plugged in</td><td>NanoVNA models speak two unrelated protocols, and detecting the wrong way can upset the analyzer.</td><td><a href="#log-5">nanovna.py</a></td></tr>
+            <tr><td>Know where each sweep was taken</td><td>The GPS logs separately. Matching two files by timestamp afterwards is slow and easy to get wrong.</td><td><a href="#log-6">gps_dr.py</a>, <a href="#log-7">capture_combined.py</a></td></tr>
+            <tr><td>Never save bad data without saying so</td><td>One analyzer we tested returned sweeps that were mostly empty, with no error.</td><td><a href="#log-4">The sweep check in nanovna_classic.py</a></td></tr>
+            <tr><td>Open the results in any RF tool</td><td>Custom formats lock the data into one program.</td><td>Standard Touchstone <code>.s2p</code> files (<a href="#log-3">Log 3</a>, <a href="#log-7">Log 7</a>)<a class="ref" href="#ref-2">[2]</a></td></tr>
+            <tr><td>Start with one button, even on a Pi with no internet</td><td>Python setups break easily when copied between machines, and an offline Pi can't download anything.</td><td><a href="#log-9">record.sh, install_launcher.sh, offline_packages/</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 2 ═════════════ -->
+  <section class="log" id="log-2" aria-labelledby="h2">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>2</b></div>
+    <div class="log-body wide">
+      <span class="status s-need">Overview</span>
+      <h2 id="h2">The toolkit at a glance</h2>
+      <p>The toolkit is a folder of plain Python scripts. Its only dependencies are pySerial, numpy, matplotlib and pyubx2.<a class="ref" href="#ref-7">[7]</a><a class="ref" href="#ref-6">[6]</a> Pressing <strong>Record</strong> runs the chain below.</p>
+
+      <div class="diagram" role="img" aria-label="Diagram: the Record button runs record.sh, which runs capture_combined.py. That uses nanovna.py to reach the VNA through litevna.py or nanovna_classic.py, and gps_dr.py to reach the GPS through pyubx2, and writes one capture file per sweep.">
+        <svg viewBox="0 0 720 290" xmlns="http://www.w3.org/2000/svg">
+          <rect x="10" y="112" width="110" height="40" rx="6" fill="rgba(0,212,255,0.14)" stroke="#00d4ff" stroke-width="1.5"/>
+          <text x="38" y="137">Record</text>
+          <line x1="122" y1="132" x2="150" y2="132" stroke="#00d4ff" stroke-width="1.5"/><polygon points="148,128 156,132 148,136" fill="#00d4ff"/>
+          <rect x="158" y="112" width="110" height="40" fill="none" stroke="#00d4ff" stroke-width="1.5"/>
+          <text x="182" y="137">record.sh</text>
+          <line x1="270" y1="132" x2="298" y2="132" stroke="#00d4ff" stroke-width="1.5"/><polygon points="296,128 304,132 296,136" fill="#00d4ff"/>
+          <rect x="306" y="112" width="172" height="40" fill="rgba(255,155,77,0.12)" stroke="#ff9b4d" stroke-width="1.5"/>
+          <text x="320" y="137">capture_combined.py</text>
+          <line x1="480" y1="122" x2="528" y2="52" stroke="#00d4ff" stroke-width="1.5"/><polygon points="522,52 530,48 528,57" fill="#00d4ff"/>
+          <line x1="480" y1="142" x2="528" y2="200" stroke="#00d4ff" stroke-width="1.5"/><polygon points="522,199 530,204 528,195" fill="#00d4ff"/>
+          <rect x="532" y="28" width="180" height="36" fill="none" stroke="#00d4ff" stroke-width="1.5"/>
+          <text x="580" y="51">nanovna.py</text>
+          <text x="532" y="84">→ litevna.py or</text>
+          <text x="532" y="100">→ nanovna_classic.py</text>
+          <text x="532" y="16">VNA, over USB</text>
+          <rect x="532" y="184" width="180" height="36" fill="none" stroke="#00d4ff" stroke-width="1.5"/>
+          <text x="588" y="207">gps_dr.py</text>
+          <text x="532" y="240">→ pyubx2 (UBX messages)</text>
+          <text x="532" y="176">GPS, over the Pi's UART</text>
+          <line x1="392" y1="154" x2="392" y2="232" stroke="#ff9b4d" stroke-width="1.5"/><polygon points="388,230 392,238 396,230" fill="#ff9b4d"/>
+          <rect x="290" y="240" width="204" height="36" fill="none" stroke="rgba(201,220,243,0.6)"/>
+          <text x="304" y="263">captures/capture_*.s2p</text>
+        </svg>
+      </div>
+
+      <h3>Every file, and the need it serves</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">File</th><th scope="col">Role</th><th scope="col">Need it serves</th></tr></thead>
+          <tbody>
+            <tr><td><code>litevna.py</code></td><td>Driver</td><td>Run a LiteVNA or NanoVNA-V2 from Python (<a href="#log-3">Log 3</a>)</td></tr>
+            <tr><td><code>nanovna_classic.py</code></td><td>Driver</td><td>Run the older text-command NanoVNAs, and catch bad sweeps (<a href="#log-4">Log 4</a>)</td></tr>
+            <tr><td><code>nanovna.py</code></td><td>Driver</td><td>Find and connect to any NanoVNA automatically (<a href="#log-5">Log 5</a>)</td></tr>
+            <tr><td><code>gps_dr.py</code></td><td>Driver</td><td>Read position and dead-reckoning status from the GPS (<a href="#log-6">Log 6</a>)</td></tr>
+            <tr><td><code>capture_combined.py</code></td><td>Main tool</td><td>One file per sweep with its GPS fix (<a href="#log-7">Log 7</a>)</td></tr>
+            <tr><td><code>vna_measure.py</code>, <code>vna_live.py</code>, <code>gps_live.py</code></td><td>Other tools</td><td>A quick single sweep, live viewing of several analyzers, and a GPS-only track (<a href="#log-8">Log 8</a>)</td></tr>
+            <tr><td><code>record.sh</code>, <code>run_vna_live.sh</code>, <code>install_launcher.sh</code>, <code>Record.desktop</code></td><td>Launchers</td><td>Start everything from one icon (<a href="#log-7">Log 7</a>, <a href="#log-9">Log 9</a>)</td></tr>
+            <tr><td><code>offline_packages/</code></td><td>Setup</td><td>Install on a Pi with no internet (<a href="#log-9">Log 9</a>)</td></tr>
+            <tr><td><code>README.txt</code></td><td>Docs</td><td>Copy-and-paste setup for a new machine, and a guide to every file</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Hardware</h3>
+      <div class="table-wrap">
+        <table>
+          <caption>"Search" links open a store search, because many sellers make the same part. Prices and stock change.</caption>
+          <thead><tr><th scope="col">Part</th><th scope="col">Role</th><th scope="col">Where to buy</th></tr></thead>
+          <tbody>
+            <tr><td>LiteVNA (ZeenKo)</td><td>Main analyzer. Swept 1 MHz–3 GHz in our tests.</td><td class="buy"><a href="https://www.amazon.com/s?k=LiteVNA">Search</a></td></tr>
+            <tr><td>NanoVNA-H</td><td>Second analyzer, the older text-command type.</td><td class="buy"><a href="https://www.amazon.com/s?k=NanoVNA-H">Search</a></td></tr>
+            <tr><td>NanoVNA-F V2 (SYSJOINT)</td><td>Third analyzer. Its firmware returns mostly empty sweeps (<a href="#log-4">Log 4</a>).</td><td class="buy"><a href="https://www.amazon.com/s?k=NanoVNA-F+V2">Search</a></td></tr>
+            <tr><td>Raspberry Pi 4 Model B</td><td>Field computer that runs the logger.</td><td class="buy"><a href="https://www.amazon.com/s?k=Raspberry+Pi+4+Model+B">Search</a></td></tr>
+            <tr><td>SparkFun GPS-RTK Dead Reckoning pHAT (u-blox ZED-F9R)</td><td>GPS with a built-in motion sensor for dead reckoning. Plugs onto the Pi's GPIO header.</td><td class="buy"><a href="https://www.sparkfun.com/products/16475">SparkFun GPS-16475</a></td></tr>
+            <tr><td>GNSS antenna with U.FL connector</td><td>The GPS board won't get a fix without one.</td><td class="buy"><a href="https://www.amazon.com/s?k=GNSS+antenna+U.FL">Search</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 3 ═════════════ -->
+  <section class="log" id="log-3" aria-labelledby="h3t">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>3</b></div>
+    <div class="log-body wide">
+      <span class="status s-measured">Tested on hardware</span>
+      <h2 id="h3t">litevna.py: talking to a LiteVNA without vendor software</h2>
+
+      <div class="thm def">
+        <p><span class="thm-h">Need 3.1.</span> Control a LiteVNA or NanoVNA-V2 from plain Python on Linux, with nothing but a USB cable and the pyserial library.</p>
+      </div>
+
+      <div class="thm">
+        <p><span class="thm-h">The code 3.2.</span> These analyzers speak a binary register protocol: short commands such as READ (0x10), WRITE (0x20) and READFIFO (0x18), each aimed at a numbered register.<a class="ref" href="#ref-4">[4]</a></p>
+        <ul class="plain">
+          <li><code>LiteVNA(port)</code> opens the USB serial port in raw mode. Without raw mode, Linux's terminal layer alters some binary bytes. It can also take an already-open connection, so a port is never closed and reopened (<a href="#log-5">Log 5</a>).</li>
+          <li><code>set_sweep(start, stop, points)</code> writes the start frequency, step and number of points into the analyzer's registers. It only accepts the point counts the hardware supports (51, 101, 201 … 25601), and refuses anything else with a clear error instead of quietly changing your request.</li>
+          <li><code>sweep()</code> reads the results in chunks of up to 255 points, 32 bytes each: the forward, reflected and through signals plus a frequency index. It computes \(S_{11}\) and \(S_{21}\) from them and retries twice if a read comes back incomplete.</li>
+          <li><code>firmware_string()</code> and <code>read_vbat()</code> report the firmware version and battery voltage.</li>
+          <li><code>save_s1p()</code> and <code>save_s2p()</code> write standard Touchstone files that any RF tool can open.</li>
+        </ul>
+        <p>The analyzer measures a sample of the outgoing signal \(v_f\), the reflected signal \(v_r\) and the through signal \(v_t\). The driver divides:</p>
+        $$S_{11}=\frac{v_r}{v_f},\qquad S_{21}=\frac{v_t}{v_f}. \tag{3.1}$$
+        <p>Dividing by the outgoing signal cancels any drift in the source's strength from sweep to sweep.</p>
+      </div>
+
+      <div class="thm ex">
+        <p><span class="thm-h">Output 3.3.</span> A one-shot sweep with nothing attached to the port, August 26, 2026:</p>
+<pre class="code">Connected: /dev/ttyACM0
+FW 2.2  HW variant 2 rev 2
+Battery: 3.72 V
+Sweeping 1.000-3000.000 MHz, 51 points...
+Saved measurement.s2p</pre>
+        <p>The file's first point reads \(S_{11} = 1.000555 - 0.024789i\) at 1 MHz: a magnitude of 1.0009, almost exactly the 1 that an open port should give. A second run minutes later, by a different program, agreed to within \(5.3\times10^{-4}\).</p>
+        <p>Asking for 21 points, which the hardware can't do, gets a clear refusal:</p>
+<pre class="code">ValueError: points must be one of (51, 101, 201, 401, 801, 1024, 1601, 3201, 4501, 6401, 12801, 25601)</pre>
+      </div>
+
+      <div class="thm rem">
+        <p><span class="thm-h">Note 3.4 <i>(speed)</i>.</span> At first the driver entered the analyzer's raw-sample mode for every sweep and left it afterwards. Re-entering that mode is slow because the analyzer re-locks each time. Staying in it between sweeps cut a 51-point sweep from about 300 ms to about 170 ms: 5.86 sweeps per second, the most this analyzer can do.</p>
+      </div>
+      <div class="thm rem">
+        <p><span class="thm-h">Note 3.5 <i>(what the numbers are and aren't)</i>.</span> The LiteVNA only sends from port 1, so the two other S-parameters (\(S_{12}\), \(S_{22}\)) are never measured. The two-port file format still needs them, so the files set \(S_{12}=S_{21}\) and \(S_{22}=0\) and say so in a comment. The readings are also <strong>uncalibrated</strong>: raw ratios, before any correction with known reference loads. Adding calibration is in <a href="#log-10">Log 10</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 4 ═════════════ -->
+  <section class="log" id="log-4" aria-labelledby="h4">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>4</b></div>
+    <div class="log-body wide">
+      <span class="status s-measured">Tested on hardware</span>
+      <h2 id="h4">nanovna_classic.py: older NanoVNAs that speak text</h2>
+
+      <div class="thm def">
+        <p><span class="thm-h">Need 4.1.</span> Support the original NanoVNA and the H, H4 and F models, which use a text command line instead of binary registers, behind exactly the same functions as the LiteVNA driver. Never pass on a sweep the analyzer didn't actually measure.</p>
+      </div>
+
+      <div class="thm">
+        <p><span class="thm-h">The code 4.2.</span> These analyzers show a <code>ch&gt;</code> prompt and take typed commands.<a class="ref" href="#ref-3">[3]</a></p>
+        <ul class="plain">
+          <li><code>detect(ser)</code> sends a carriage return and looks for the <code>ch&gt;</code> prompt. It only runs after the binary check has failed (<a href="#log-5">Log 5</a>).</li>
+          <li><code>NanoVNAClassic(port)</code> reads the firmware version and picks the right sweep command for it: <code>scan</code> with an output mask on firmware 0.7.1 and later, plain <code>scan</code> from 0.2.0, and <code>sweep</code> before that.</li>
+          <li><code>_exec(command)</code> sends a command and collects the reply lines until the prompt returns. It waits longer for bigger sweeps, so a slow analyzer isn't mistaken for a dead one.</li>
+          <li><code>set_sweep()</code> and <code>sweep()</code> have the same names and meaning as in the LiteVNA driver. <code>sweep()</code> reads \(S_{11}\) from <code>data 0</code> and \(S_{21}\) from <code>data 1</code>, one line per frequency.</li>
+          <li><code>_check_sweep_complete()</code> rejects any sweep in which more than 10% of the points read exactly zero for both \(S_{11}\) and \(S_{21}\).</li>
+        </ul>
+      </div>
+
+      <div class="thm ex">
+        <p><span class="thm-h">Output 4.3 <i>(the clone that skipped most of each sweep)</i>.</span> A NanoVNA-F V2 returned the right number of points, but every point after a cutoff read exactly <code>0.000000 0.000000</code>, with no error. Before the check existed, those zeros were being saved as if they were measurements. Now the logger reports it and tries again:</p>
+<pre class="code">[VNA] lost connection (Incomplete sweep: 36/51 points never measured (device returned exact 0+0j for both S11 and S21)); searching again...</pre>
+        <div class="table-wrap">
+          <table>
+            <caption>Points the NanoVNA-F V2 actually measured, on firmware 0.6.0, August 26, 2026. Firmware 0.5.4 behaved the same way at 33–36%. Download: <a href="data/nanovna-f-v2-sweep-cutoff.csv">nanovna-f-v2-sweep-cutoff.csv</a></caption>
+            <thead><tr><th scope="col" class="num">Requested</th><th scope="col" class="num">Measured</th><th scope="col" class="num">Fraction</th></tr></thead>
+            <tbody>
+              <tr><td class="num">11</td><td class="num">3</td><td class="num">27%</td></tr>
+              <tr><td class="num">21</td><td class="num">6</td><td class="num">29%</td></tr>
+              <tr><td class="num">51</td><td class="num">15</td><td class="num">29%</td></tr>
+              <tr><td class="num">101</td><td class="num">29</td><td class="num">29%</td></tr>
+              <tr><td class="num">201</td><td class="num">58</td><td class="num">29%</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The measured points are always the lowest frequencies. The cutoff didn't move with waits of up to 10 s, with re-triggering, or with a different sweep command. The zeros are already in the text the analyzer sends, so this is in its firmware and can't be fixed from the computer.</p>
+      </div>
+
+      <div class="thm rem">
+        <p><span class="thm-h">Note 4.4 <i>(why the check is safe)</i>.</span> A real measurement essentially never reads exactly zero for both values at once. Even a good 50 Ω load still reflects about 1%. So the check only looks for a sign that the instrument failed, and never throws out a reading just because it looks unexpected.</p>
+      </div>
+      <div class="thm rem">
+        <p><span class="thm-h">Note 4.5.</span> A NanoVNA-H worked correctly through this driver, with complete sweeps at 2.71 per second (<a href="#log-8">Log 8</a>).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 5 ═════════════ -->
+  <section class="log" id="log-5" aria-labelledby="h5">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>5</b></div>
+    <div class="log-body wide">
+      <span class="status s-measured">Tested on hardware</span>
+      <h2 id="h5">nanovna.py: plug in any NanoVNA</h2>
+
+      <div class="thm def">
+        <p><span class="thm-h">Need 5.1.</span> Plug in any NanoVNA, on any USB port, and have it just work, without the user knowing which protocol it speaks or which port it landed on. Also handle several analyzers at once.</p>
+      </div>
+
+      <div class="thm">
+        <p><span class="thm-h">The code 5.2.</span></p>
+        <ul class="plain">
+          <li><code>_candidate_ports()</code> lists every USB serial port: <code>/dev/ttyACM*</code> and <code>/dev/ttyUSB*</code>.</li>
+          <li><code>_looks_like_v2()</code> checks for the binary protocol in a harmless way: a protocol reset (eight zero bytes), then a read of two firmware registers. A text shell that just echoes the bytes back isn't mistaken for a reply.</li>
+          <li><code>_probe_port()</code> tries the binary check first, then the text check only if that fails, and hands the <em>same</em> open connection to the matching driver.</li>
+          <li><code>find_and_open()</code> returns the first analyzer found. <code>connect(port)</code> does the same for one named port.</li>
+          <li><code>device_id_for_port()</code> gives each analyzer a stable name from <code>/dev/serial/by-id</code>, such as <code>usb-ZeenKo.tech_LiteVNA6_v1.0-if00</code>, so its files keep the same name when it's unplugged and plugged back in.</li>
+          <li><code>probe_all()</code> returns every connected analyzer, for running several at once.</li>
+        </ul>
+        <p>Both drivers offer the same functions (<code>set_sweep</code>, <code>sweep</code>, <code>firmware_string</code>, <code>read_vbat</code>, <code>close</code>), so the tools never need to know which kind they got.</p>
+      </div>
+
+      <div class="thm rem">
+        <p><span class="thm-h">Note 5.3 <i>(why the order of the checks matters)</i>.</span> Our first version tried the text check first. A carriage return is the byte 0x0D, which in the binary protocol is itself a command. Sending it knocked a real LiteVNA out of binary mode. Trying the harmless binary read first means a binary analyzer never sees that byte.</p>
+      </div>
+      <div class="thm rem">
+        <p><span class="thm-h">Note 5.4 <i>(why the connection is reused)</i>.</span> Closing the port after the check and opening it again for the driver made the LiteVNA unstable, most likely because closing the port toggles a USB control line that resets it. Handing over the open connection fixed it.</p>
+      </div>
+
+      <div class="thm ex">
+        <p><span class="thm-h">Output 5.5.</span> The same call found each of our three analyzers and picked the right driver. The LiteVNA was found by the binary check:</p>
+<pre class="code">[VNA] connected on /dev/ttyACM0: FW 2.2  HW variant 2 rev 2</pre>
+        <p>The NanoVNA-F V2 failed the binary check and answered the text check:</p>
+<pre class="code">Model:        NanoVNA-F_V2
+Frequency:    50k ~ 3GHz
+Build time:   Jun 18 2025 - 13:48:38 CST</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 6 ═════════════ -->
+  <section class="log" id="log-6" aria-labelledby="h6">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>6</b></div>
+    <div class="log-body wide">
+      <span class="status s-open">Not working yet</span>
+      <h2 id="h6">gps_dr.py: reading the GPS</h2>
+
+      <div class="thm def">
+        <p><span class="thm-h">Need 6.1.</span> Get position, its accuracy, and whether the receiver is filling gaps with dead reckoning, from the ZED-F9R on the Pi. Do it without changing any setting the module keeps after a power cycle.</p>
+      </div>
+
+      <div class="thm">
+        <p><span class="thm-h">The code 6.2.</span> It uses u-blox's binary UBX messages, read with the pyubx2 library.<a class="ref" href="#ref-5">[5]</a><a class="ref" href="#ref-6">[6]</a></p>
+        <ul class="plain">
+          <li><code>find_port()</code> picks the first of <code>/dev/serial0</code>, <code>/dev/ttyAMA0</code> and <code>/dev/ttyS0</code> that exists.</li>
+          <li><code>GPSReceiver(port, baudrate=115200, rate_hz=5)</code> opens the Pi's serial port and a UBX reader on it.</li>
+          <li><code>_configure()</code> sends one configuration message that sets 5 fixes per second and turns on two outputs: NAV-PVT (position, velocity, time) and ESF-STATUS (sensor fusion). It writes to the module's temporary memory only, so a power cycle puts the module back exactly as it was.</li>
+          <li><code>read_fix()</code> waits up to 2 s for the next NAV-PVT and returns a <code>GNSSFix</code>: latitude and longitude, height, horizontal and vertical accuracy, ground speed, heading, satellite count, fix type, and the latest fusion mode. It converts the module's millimetres to metres.</li>
+          <li><code>fix_to_csv_row()</code> and <code>CSV_HEADER</code> turn a fix into one line of text for the output files.</li>
+        </ul>
+      </div>
+
+      <div class="thm rem">
+        <p><span class="thm-h">Note 6.3 <i>(why UBX and not the usual NMEA text)</i>.</span> Most GPS tools read NMEA, the common text output. NMEA doesn't report whether the ZED-F9R is blending satellites with its motion sensor. UBX does, so every saved fix says whether its position came from satellites, from dead reckoning (under trees or a bridge), or both.</p>
+      </div>
+      <div class="thm rem">
+        <p><span class="thm-h">Note 6.4 <i>(Pi setup)</i>.</span> The GPS board talks over the Pi's GPIO serial port, which has to be switched on in <code>raspi-config</code>, with the login shell over serial turned off. On a Pi 4, Bluetooth uses the better of the Pi's two serial ports by default. Adding <code>dtoverlay=disable-bt</code> to <code>/boot/firmware/config.txt</code> hands that port to the GPIO pins instead. The project README has the exact steps.</p>
+      </div>
+
+      <p class="bottomline"><strong>Status:</strong> the code connects to the module on the Pi and the module responds, but no fix has come through yet. At 115200 baud, the speed the code assumes, the serial port shows garbled characters, which points to a speed mismatch. Finding the module's real speed is the first step in <a href="#log-10">Log 10</a>.</p>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 7 ═════════════ -->
+  <section class="log" id="log-7" aria-labelledby="h7">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>7</b></div>
+    <div class="log-body wide">
+      <span class="status s-uncal">Partly working</span>
+      <h2 id="h7">capture_combined.py: one button, one file per sweep</h2>
+
+      <div class="thm def">
+        <p><span class="thm-h">Need 7.1.</span> Every sweep should carry its own position, with nothing to match up afterwards, and the whole thing should start from one icon and keep going if a cable drops.</p>
+      </div>
+
+      <div class="thm">
+        <p><span class="thm-h">The code 7.2.</span></p>
+        <ul class="plain">
+          <li><code>GPSFeeder</code> runs in the background. It keeps the GPS open, always holds the newest fix (<code>latest_fix()</code>), and reconnects by itself if the GPS drops, so a GPS problem never stops the VNA logging.</li>
+          <li><code>main()</code> searches for an analyzer every second, printing "still searching" every 5 s. Once one is found, it sets the sweep (1 MHz–3 GHz, 51 points by default), then loops: sweep, take the newest fix, write a file, print a status line. If the analyzer drops or returns a bad sweep, it goes back to searching.</li>
+          <li><code>write_combined_file()</code> writes the GPS fix as comment lines at the top, then the normal S-parameter data.</li>
+          <li><code>timestamped_path()</code> names each file by the time to the millisecond, for example <code>capture_20260826_081717_721.s2p</code>, so files sort in order and never overwrite each other.</li>
+          <li><code>CAPTURE_INTERVAL_SECONDS</code>, a clearly marked number at the top of the file, sets how often a file is written. Setting it to 0 writes one for every sweep. <code>--interval</code> changes it for a single run.</li>
+          <li><code>record.sh</code> is what the Record icon runs. It uses the project's own Python environment if there is one, and the system Python if not, and keeps the window open at the end so any message can be read.</li>
+        </ul>
+      </div>
+
+      <h3>The file it writes</h3>
+      <p>The start of a real file from a test with no GPS attached:</p>
+<pre class="code">! Generated by capture_combined.py
+! GPS no fix available at capture time
+! S12 assumed = S21 (reciprocity); S22 not measured by this single forward-sweep hardware and set to 0
+# Hz S RI R 50
+1000000 1.000727e+00 -2.528906e-02 9.154901e-07 5.808659e-06 9.154901e-07 5.808659e-06 0.000000e+00 0.000000e+00
+60980000 2.253148e-01 -9.952042e-01 1.315307e-05 -1.283828e-05 1.315307e-05 -1.283828e-05 0.000000e+00 0.000000e+00
+…</pre>
+      <p>With a fix, the second line becomes two lines: a list of column names, then the values. They are time, fix type, number of satellites, latitude, longitude, height, horizontal and vertical accuracy, ground speed, heading, and dead-reckoning fusion mode.</p>
+      <p class="why">In the Touchstone format, lines that start with <code>!</code> are comments.<a class="ref" href="#ref-2">[2]</a> Every file still opens in standard RF software, and the position travels inside the measurement it belongs to.</p>
+
+      <div class="thm rem">
+        <p><span class="thm-h">Note 7.3 <i>(how closely the fix matches the sweep)</i>.</span> At 5 fixes per second, the newest fix is never more than 0.2 s old when a sweep finishes, and a 51-point sweep takes 0.17 s. So a sweep and its fix are at most about 0.2 s apart, plus the short delay for the fix to arrive over the serial port. Moving at speed \(v\), that is a position mismatch of roughly</p>
+        $$\Delta x \approx v \times 0.2\ \text{s}: \quad 0.3\ \text{m walking},\qquad 2\ \text{m for a drone at 10 m/s}. \tag{7.1}$$
+      </div>
+
+      <div class="thm ex">
+        <p><span class="thm-h">Output 7.4.</span> A 30-second run with the LiteVNA and the interval set to 1 s, August 26, 2026, on a computer with no GPS attached:</p>
+<pre class="code">Searching for NanoVNA...
+[GPS] searching... (Could not configure port: (5, 'Input/output error'))
+[VNA] connected on /dev/ttyACM0: FW 2.2  HW variant 2 rev 2
+[capture 1] captures/capture_20260826_081717_721.s2p  (no GPS fix yet, 2.24/s)
+[capture 2] captures/capture_20260826_081718_723.s2p  (no GPS fix yet, 1.38/s)
+…
+[capture 32] captures/capture_20260826_081748_752.s2p  (no GPS fix yet, 1.02/s)</pre>
+        <p>It wrote 32 files, every one with all 51 points, settling to 1.02 files per second. It also shows the logger doing what it should with no GPS: it says so plainly in every file and on screen, and keeps recording the VNA.</p>
+      </div>
+
+      <h3>What the recorded files show</h3>
+      <div class="stats">
+        <div class="stat"><b>142</b><span class="stat-txt">capture files from three Record runs, every one with all 51 points</span></div>
+        <div class="stat"><b>5.85/s</b><span class="stat-txt">at full speed: 98 files in 16.6 s, one per sweep, 0.171 s apart</span></div>
+        <div class="stat"><b>0.55 dB</b><span class="stat-txt">the most \(|S_{11}|\) varied at any frequency across all 142 sweeps</span></div>
+      </div>
+
+      <figure class="chart-fig" id="s11Chart" data-points='[[1.0, 0.009, 0.005, 0.013], [60.98, 0.173, 0.165, 0.18], [120.96, -0.156, -0.161, -0.152], [180.94, 0.054, 0.046, 0.062], [240.92, -0.023, -0.028, -0.0], [300.9, -0.372, -0.376, -0.344], [360.88, -0.024, -0.03, 0.003], [420.86, 0.415, 0.407, 0.502], [480.84, 0.132, 0.126, 0.281], [540.82, -0.885, -0.891, -0.767], [600.8, -1.099, -1.104, -1.022], [660.78, -0.021, -0.029, 0.054], [720.76, 0.654, 0.646, 0.755], [780.74, -0.478, -0.484, -0.324], [840.72, -2.594, -2.605, -2.404], [900.7, -1.966, -1.973, -1.886], [960.68, -0.027, -0.036, 0.0], [1020.66, 0.341, 0.327, 0.398], [1080.64, -1.981, -1.989, -1.877], [1140.62, -3.86, -3.868, -3.782], [1200.6, -2.214, -2.22, -2.196], [1260.58, -0.651, -0.656, -0.581], [1320.56, -2.127, -2.136, -1.817], [1380.54, -5.773, -5.786, -5.264], [1440.52, -6.032, -6.041, -5.695], [1500.5, -3.073, -3.08, -2.861], [1560.48, -1.882, -1.886, -1.685], [1620.46, -2.88, -2.89, -2.67], [1680.44, -5.765, -5.774, -5.449], [1740.42, -5.373, -5.393, -5.097], [1800.4, -2.43, -2.447, -2.262], [1860.38, -1.476, -1.486, -1.357], [1920.36, -2.74, -2.755, -2.597], [1980.34, -5.011, -5.037, -4.84], [2040.32, -3.064, -3.075, -3.001], [2100.3, -1.162, -1.171, -1.077], [2160.28, -1.382, -1.386, -1.249], [2220.26, -3.433, -3.449, -3.164], [2280.24, -5.155, -5.166, -4.898], [2340.22, -2.508, -2.522, -2.396], [2400.2, -1.18, -1.193, -1.052], [2460.18, -1.68, -1.689, -1.469], [2520.16, -4.428, -4.452, -4.034], [2580.14, -4.699, -4.714, -4.541], [2640.12, -1.795, -1.996, -1.667], [2700.1, -0.841, -0.859, -0.665], [2760.08, -2.067, -2.083, -1.693], [2820.06, -5.51, -5.543, -4.997], [2880.04, -3.236, -3.254, -3.161], [2940.02, -0.734, -0.748, -0.624], [3000.0, -0.642, -0.682, -0.244]]' data-x0="0" data-x1="3000" data-y0="-7" data-y1="1" data-l="58" data-r="18" data-t="18" data-b="46" data-w="720" data-h="320">
+        <p class="chart-title">\(|S_{11}|\) with the port open, 142 sweeps: median line, lowest-to-highest band (uncalibrated)</p>
+        <div class="chart-wrap">
+          <svg class="chart" viewBox="0 0 720 320" role="img" aria-label="Line chart: median S11 magnitude in dB across 142 recorded sweeps, from 1 to 3000 MHz, with a shaded band from the lowest to the highest reading at each frequency. The median runs from about 0 dB at 1 MHz down to about minus 3 dB near 1500 MHz and back to about minus 0.6 dB at 3000 MHz; the band is at most 0.55 dB wide.">
+  <line x1="58" y1="50.0" x2="702" y2="50.0" class="grid"/><text x="50" y="54.0" class="tick" text-anchor="end">0</text><line x1="58" y1="114.0" x2="702" y2="114.0" class="grid"/><text x="50" y="118.0" class="tick" text-anchor="end">-2</text><line x1="58" y1="178.0" x2="702" y2="178.0" class="grid"/><text x="50" y="182.0" class="tick" text-anchor="end">-4</text><line x1="58" y1="242.0" x2="702" y2="242.0" class="grid"/><text x="50" y="246.0" class="tick" text-anchor="end">-6</text><text x="58.0" y="292" class="tick" text-anchor="middle">0</text><text x="165.3" y="292" class="tick" text-anchor="middle">500</text><text x="272.7" y="292" class="tick" text-anchor="middle">1000</text><text x="380.0" y="292" class="tick" text-anchor="middle">1500</text><text x="487.3" y="292" class="tick" text-anchor="middle">2000</text><text x="594.7" y="292" class="tick" text-anchor="middle">2500</text><text x="702.0" y="292" class="tick" text-anchor="middle">3000</text>
+  <line x1="58" y1="274" x2="702" y2="274" class="axis"/>
+  <text x="380" y="312" class="axlabel" text-anchor="middle">Frequency (MHz)</text>
+  <text x="14" y="146" class="axlabel" text-anchor="middle" transform="rotate(-90 14 146)">|S₁₁| (dB)</text>
+  <path d="M58.2,49.6 L71.1,44.2 L84.0,54.9 L96.8,48.0 L109.7,50.0 L122.6,61.0 L135.5,49.9 L148.3,33.9 L161.2,41.0 L174.1,74.5 L187.0,82.7 L199.8,48.3 L212.7,25.8 L225.6,60.4 L238.5,126.9 L251.4,110.4 L264.2,50.0 L277.1,37.2 L290.0,110.1 L302.9,171.0 L315.7,120.3 L328.6,68.6 L341.5,108.1 L354.4,218.5 L367.2,232.2 L380.1,141.5 L393.0,103.9 L405.9,135.4 L418.7,224.4 L431.6,213.1 L444.5,122.4 L457.4,93.4 L470.2,133.1 L483.1,204.9 L496.0,146.0 L508.9,84.5 L521.7,90.0 L534.6,151.3 L547.5,206.7 L560.4,126.7 L573.2,83.7 L586.1,97.0 L599.0,179.1 L611.9,195.3 L624.7,103.3 L637.6,71.3 L650.5,104.2 L663.4,209.9 L676.2,151.1 L689.1,70.0 L702.0,57.8 L702.0,71.8 L689.1,73.9 L676.2,154.1 L663.4,227.4 L650.5,116.6 L637.6,77.5 L624.7,113.9 L611.9,200.8 L599.0,192.5 L586.1,104.1 L573.2,88.2 L560.4,130.7 L547.5,215.3 L534.6,160.4 L521.7,94.4 L508.9,87.5 L496.0,148.4 L483.1,211.2 L470.2,138.1 L457.4,97.5 L444.5,128.3 L431.6,222.6 L418.7,234.8 L405.9,142.5 L393.0,110.4 L380.1,148.6 L367.2,243.3 L354.4,235.2 L341.5,118.3 L328.6,71.0 L315.7,121.0 L302.9,173.8 L290.0,113.7 L277.1,39.5 L264.2,51.1 L251.4,113.2 L238.5,133.3 L225.6,65.5 L212.7,29.3 L199.8,50.9 L187.0,85.3 L174.1,78.5 L161.2,46.0 L148.3,37.0 L135.5,51.0 L122.6,62.0 L109.7,50.9 L96.8,48.5 L84.0,55.2 L71.1,44.7 L58.2,49.8 Z" class="band"/>
+  <path d="M58.2,49.7 L71.1,44.5 L84.0,55.0 L96.8,48.3 L109.7,50.7 L122.6,61.9 L135.5,50.8 L148.3,36.7 L161.2,45.8 L174.1,78.3 L187.0,85.2 L199.8,50.7 L212.7,29.1 L225.6,65.3 L238.5,133.0 L251.4,112.9 L264.2,50.9 L277.1,39.1 L290.0,113.4 L302.9,173.5 L315.7,120.9 L328.6,70.8 L341.5,118.1 L354.4,234.7 L367.2,243.0 L380.1,148.3 L393.0,110.2 L405.9,142.2 L418.7,234.5 L431.6,221.9 L444.5,127.7 L457.4,97.2 L470.2,137.7 L483.1,210.4 L496.0,148.0 L508.9,87.2 L521.7,94.2 L534.6,159.9 L547.5,215.0 L560.4,130.3 L573.2,87.8 L586.1,103.8 L599.0,191.7 L611.9,200.4 L624.7,107.4 L637.6,76.9 L650.5,116.2 L663.4,226.3 L676.2,153.6 L689.1,73.5 L702.0,70.5" class="line"/>
+  <line class="cross" x1="0" y1="18" x2="0" y2="274" visibility="hidden"/>
+  <circle class="dot" r="5" visibility="hidden"/>
+  <rect class="hit" x="58" y="18" width="644" height="256"/>
+</svg>
+          <div class="tip" role="status" aria-live="polite" hidden></div>
+        </div>
+        <figcaption>Every sweep the LiteVNA recorded through Record on August 26, 2026, 1 MHz–3 GHz, with nothing attached to the port. The curve's shape is the analyzer's own uncalibrated response, not the open port's (Note 3.5). The point is how thin the band is: sweep after sweep, the logger records the same thing. Downloads: <a href="data/litevna-record-captures-2026-08-26.zip">all 142 capture files</a> (zip), <a href="data/litevna-open-port-142-sweeps.csv">per-frequency summary</a> (CSV).</figcaption>
+        <details class="chart-table">
+          <summary>Show the numbers as a table</summary>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th scope="col" class="num">MHz</th><th scope="col" class="num">Median (dB)</th><th scope="col" class="num">Lowest (dB)</th><th scope="col" class="num">Highest (dB)</th></tr></thead>
+              <tbody><tr><td class="num">1.00</td><td class="num">+0.009</td><td class="num">+0.005</td><td class="num">+0.013</td></tr><tr><td class="num">60.98</td><td class="num">+0.173</td><td class="num">+0.165</td><td class="num">+0.180</td></tr><tr><td class="num">120.96</td><td class="num">-0.156</td><td class="num">-0.161</td><td class="num">-0.152</td></tr><tr><td class="num">180.94</td><td class="num">+0.054</td><td class="num">+0.046</td><td class="num">+0.062</td></tr><tr><td class="num">240.92</td><td class="num">-0.023</td><td class="num">-0.028</td><td class="num">-0.000</td></tr><tr><td class="num">300.90</td><td class="num">-0.372</td><td class="num">-0.376</td><td class="num">-0.344</td></tr><tr><td class="num">360.88</td><td class="num">-0.024</td><td class="num">-0.030</td><td class="num">+0.003</td></tr><tr><td class="num">420.86</td><td class="num">+0.415</td><td class="num">+0.407</td><td class="num">+0.502</td></tr><tr><td class="num">480.84</td><td class="num">+0.132</td><td class="num">+0.126</td><td class="num">+0.281</td></tr><tr><td class="num">540.82</td><td class="num">-0.885</td><td class="num">-0.891</td><td class="num">-0.767</td></tr><tr><td class="num">600.80</td><td class="num">-1.099</td><td class="num">-1.104</td><td class="num">-1.022</td></tr><tr><td class="num">660.78</td><td class="num">-0.021</td><td class="num">-0.029</td><td class="num">+0.054</td></tr><tr><td class="num">720.76</td><td class="num">+0.654</td><td class="num">+0.646</td><td class="num">+0.755</td></tr><tr><td class="num">780.74</td><td class="num">-0.478</td><td class="num">-0.484</td><td class="num">-0.324</td></tr><tr><td class="num">840.72</td><td class="num">-2.594</td><td class="num">-2.605</td><td class="num">-2.404</td></tr><tr><td class="num">900.70</td><td class="num">-1.966</td><td class="num">-1.973</td><td class="num">-1.886</td></tr><tr><td class="num">960.68</td><td class="num">-0.027</td><td class="num">-0.036</td><td class="num">+0.000</td></tr><tr><td class="num">1020.66</td><td class="num">+0.341</td><td class="num">+0.327</td><td class="num">+0.398</td></tr><tr><td class="num">1080.64</td><td class="num">-1.981</td><td class="num">-1.989</td><td class="num">-1.877</td></tr><tr><td class="num">1140.62</td><td class="num">-3.860</td><td class="num">-3.868</td><td class="num">-3.782</td></tr><tr><td class="num">1200.60</td><td class="num">-2.214</td><td class="num">-2.220</td><td class="num">-2.196</td></tr><tr><td class="num">1260.58</td><td class="num">-0.651</td><td class="num">-0.656</td><td class="num">-0.581</td></tr><tr><td class="num">1320.56</td><td class="num">-2.127</td><td class="num">-2.136</td><td class="num">-1.817</td></tr><tr><td class="num">1380.54</td><td class="num">-5.773</td><td class="num">-5.786</td><td class="num">-5.264</td></tr><tr><td class="num">1440.52</td><td class="num">-6.032</td><td class="num">-6.041</td><td class="num">-5.695</td></tr><tr><td class="num">1500.50</td><td class="num">-3.073</td><td class="num">-3.080</td><td class="num">-2.861</td></tr><tr><td class="num">1560.48</td><td class="num">-1.882</td><td class="num">-1.886</td><td class="num">-1.685</td></tr><tr><td class="num">1620.46</td><td class="num">-2.880</td><td class="num">-2.890</td><td class="num">-2.670</td></tr><tr><td class="num">1680.44</td><td class="num">-5.765</td><td class="num">-5.774</td><td class="num">-5.449</td></tr><tr><td class="num">1740.42</td><td class="num">-5.373</td><td class="num">-5.393</td><td class="num">-5.097</td></tr><tr><td class="num">1800.40</td><td class="num">-2.430</td><td class="num">-2.447</td><td class="num">-2.262</td></tr><tr><td class="num">1860.38</td><td class="num">-1.476</td><td class="num">-1.486</td><td class="num">-1.357</td></tr><tr><td class="num">1920.36</td><td class="num">-2.740</td><td class="num">-2.755</td><td class="num">-2.597</td></tr><tr><td class="num">1980.34</td><td class="num">-5.011</td><td class="num">-5.037</td><td class="num">-4.840</td></tr><tr><td class="num">2040.32</td><td class="num">-3.064</td><td class="num">-3.075</td><td class="num">-3.001</td></tr><tr><td class="num">2100.30</td><td class="num">-1.162</td><td class="num">-1.171</td><td class="num">-1.077</td></tr><tr><td class="num">2160.28</td><td class="num">-1.382</td><td class="num">-1.386</td><td class="num">-1.249</td></tr><tr><td class="num">2220.26</td><td class="num">-3.433</td><td class="num">-3.449</td><td class="num">-3.164</td></tr><tr><td class="num">2280.24</td><td class="num">-5.155</td><td class="num">-5.166</td><td class="num">-4.898</td></tr><tr><td class="num">2340.22</td><td class="num">-2.508</td><td class="num">-2.522</td><td class="num">-2.396</td></tr><tr><td class="num">2400.20</td><td class="num">-1.180</td><td class="num">-1.193</td><td class="num">-1.052</td></tr><tr><td class="num">2460.18</td><td class="num">-1.680</td><td class="num">-1.689</td><td class="num">-1.469</td></tr><tr><td class="num">2520.16</td><td class="num">-4.428</td><td class="num">-4.452</td><td class="num">-4.034</td></tr><tr><td class="num">2580.14</td><td class="num">-4.699</td><td class="num">-4.714</td><td class="num">-4.541</td></tr><tr><td class="num">2640.12</td><td class="num">-1.795</td><td class="num">-1.996</td><td class="num">-1.667</td></tr><tr><td class="num">2700.10</td><td class="num">-0.841</td><td class="num">-0.859</td><td class="num">-0.665</td></tr><tr><td class="num">2760.08</td><td class="num">-2.067</td><td class="num">-2.083</td><td class="num">-1.693</td></tr><tr><td class="num">2820.06</td><td class="num">-5.510</td><td class="num">-5.543</td><td class="num">-4.997</td></tr><tr><td class="num">2880.04</td><td class="num">-3.236</td><td class="num">-3.254</td><td class="num">-3.161</td></tr><tr><td class="num">2940.02</td><td class="num">-0.734</td><td class="num">-0.748</td><td class="num">-0.624</td></tr><tr><td class="num">3000.00</td><td class="num">-0.642</td><td class="num">-0.682</td><td class="num">-0.244</td></tr></tbody>
+            </table>
+          </div>
+        </details>
+      </figure>
+      <p class="bottomline"><strong>Status:</strong> the VNA half is tested on hardware. The GPS half of every file stays empty until the GPS link works (<a href="#log-6">Log 6</a>).</p>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 8 ═════════════ -->
+  <section class="log" id="log-8" aria-labelledby="h8">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>8</b></div>
+    <div class="log-body wide">
+      <span class="status s-measured">Tested on hardware</span>
+      <h2 id="h8">The other tools</h2>
+      <p>Not every job needs a file per sweep. These three tools use the same drivers for other everyday needs.</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Tool</th><th scope="col">Need it serves</th><th scope="col">What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>vna_measure.py</code></td><td>"I just want one sweep, a plot and a file."</td><td>Connects, sweeps once, saves a <code>.s1p</code> or <code>.s2p</code> file and shows a plot. Options: <code>--start</code>, <code>--stop</code>, <code>--points</code>, <code>--format</code>, <code>--output</code>, <code>--no-plot</code>, <code>--port</code>.</td></tr>
+            <tr><td><code>vna_live.py</code></td><td>"I want to watch one or more analyzers live."</td><td>Runs one worker thread per analyzer, each rewriting its own file, <code>captures/live_&lt;device-id&gt;.s2p</code>, after every sweep. Shows a live plot. Analyzers can be unplugged and plugged back in at any time. <code>--no-plot</code> gives the fastest rate.</td></tr>
+            <tr><td><code>gps_live.py</code></td><td>"I want a GPS track on its own."</td><td>Appends every fix as a row of a CSV file, <code>captures/gps_&lt;time&gt;.csv</code>, saving after each row so a crash loses nothing. If no message arrives it says so on screen, so a silent receiver never looks like a hang.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="thm ex">
+        <p><span class="thm-h">Output 8.1 <i>(two analyzers at once)</i>.</span> With <code>vna_live.py</code> running a LiteVNA and a NanoVNA-H together, the LiteVNA held 5.86 sweeps per second, as fast as on its own, and the NanoVNA-H ran at 2.71. Each wrote its own file, with no interference.</p>
+      </div>
+      <div class="thm rem">
+        <p><span class="thm-h">Note 8.2 <i>(a faster live plot)</i>.</span> At first the plot only redrew once a second, because redrawing waited on the device check. Now the plot has its own refresh timer (<code>PLOT_REFRESH_INTERVAL</code>, 0.03 s) and only redraws an analyzer's graph when a new sweep has arrived. Matplotlib's faster "blitting" mode left ghost traces on this Linux setup, so the plot redraws in full.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 9 ═════════════ -->
+  <section class="log" id="log-9" aria-labelledby="h9">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>9</b></div>
+    <div class="log-body wide">
+      <span class="status s-uncal">Partly working</span>
+      <h2 id="h9">Setting up a Pi with no internet</h2>
+
+      <div class="thm def">
+        <p><span class="thm-h">Need 9.1.</span> The Pi in the field has no internet. Copying the project folder over on a USB stick and running one command should be enough to make the Record icon work.</p>
+      </div>
+
+      <h3>What broke, and what fixed it</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">What broke</th><th scope="col">Why</th><th scope="col">Fix</th></tr></thead>
+          <tbody>
+            <tr><td>The Python environment copied from the development PC didn't work on the Pi</td><td>It's tied to the PC's processor type (x86-64, while the Pi is ARM), and FAT32/exFAT USB sticks strip the links inside it.</td><td>Don't copy it. Install fresh on the Pi.</td></tr>
+            <tr><td><code>pip install</code> failed</td><td>pip downloads packages from the internet.</td><td><code>offline_packages/</code>: 15 package files downloaded ahead of time on a machine with internet, for the Pi's exact platform.</td></tr>
+            <tr><td><code>No matching distribution found for numpy</code></td><td>The first set was built for Python 3.10. The Pi runs 3.13, and these files must match the Python version exactly.</td><td>Downloaded again for Python 3.13 on ARM64.</td></tr>
+            <tr><td><code>externally-managed-environment</code></td><td>The new environment on the Pi was created without its own pip, so installs fell through to the system Python, which Debian protects.<a class="ref" href="#ref-8">[8]</a></td><td>Install straight into the system Python from the local files. <code>record.sh</code> now uses the system Python when there's no project environment.</td></tr>
+            <tr><td>The Record icon pointed at the wrong computer</td><td>Desktop launcher files store full paths, so a copied one still points at the old machine's folder.</td><td><code>install_launcher.sh</code> rewrites <code>Record.desktop</code> for the folder it's in, makes the scripts runnable, and marks the icon as trusted.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>The one command</h3>
+      <p>Run from inside the project folder on the Pi:</p>
+<pre class="code">python3 -m pip install --break-system-packages --no-index --find-links=offline_packages pyserial numpy matplotlib pyubx2 pynmeagps pyrtcm && chmod +x record.sh run_vna_live.sh install_launcher.sh && ./install_launcher.sh && python3 -c "import serial, numpy, matplotlib, pyubx2; print('READY')"</pre>
+      <p class="why"><code>--no-index --find-links=offline_packages</code> tells pip to install only from the local folder and never look online. The last part checks that every library imports and prints <code>READY</code>.</p>
+      <p class="bottomline"><strong>Status:</strong> the package files and the command are built for the Pi's Python 3.13. A successful run on the Pi isn't confirmed yet.</p>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 10 ═════════════ -->
+  <section class="log" id="log-10" aria-labelledby="h10">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>10</b></div>
+    <div class="log-body wide">
+      <span class="status s-planned">Planned</span>
+      <h2 id="h10">What's next</h2>
+      <ol class="next">
+        <li><div><strong>Find the GPS module's serial speed.</strong> Try each common baud rate until clean messages appear, then set the code to match. <span class="why">Nothing on the GPS side can be tested until the module and the Pi agree on a speed.</span></div></li>
+        <li><div><strong>First position-tagged sweeps.</strong> Walk a known route with Record running, and check that every file holds a fix with its satellite count, accuracy and fix type.</div></li>
+        <li><div><strong>Save the GPS's own time in every file.</strong> The driver already reads the time stamp inside each GPS message, but doesn't save it yet. Saving it next to the Pi's clock would measure the serial delay in Note 7.3.</div></li>
+        <li><div><strong>Add calibration.</strong> Measure a short, an open and a 50 Ω load at the analyzer's connector, and correct every sweep with them, so the files hold calibrated values instead of raw ratios.</div></li>
+        <li><div><strong>An analysis tool for a folder of captures.</strong> Read every <code>capture_*.s2p</code> in a folder and produce one table (time, latitude, longitude, fix type, and \(|S_{11}|\) and \(|S_{21}|\) at chosen frequencies), plus a map. <span class="why">Recording is now easy. This is the step that makes the analysis easy too.</span></div></li>
+        <li><div><strong>Test more analyzers.</strong> The drivers should also handle the NanoVNA-H4, NanoVNA-V2 and LiteVNA-64, but we haven't tried them yet.</div></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ═════════════ LOG 11 ═════════════ -->
+  <section class="log" id="log-11" aria-labelledby="h11">
+    <div class="log-no" aria-hidden="true"><small>Log</small><b>11</b></div>
+    <div class="log-body">
+      <span class="status s-open">Open question</span>
+      <h2 id="h11">Join the conversation</h2>
+      <p>We'd rather be corrected early than be wrong in public later. If you use NanoVNAs or GPS in the field, know a better way to do any of this, or have hit the same problems, send it. Students, hams, engineers and skeptics are all welcome.</p>
+      <h3>Questions we'd like help with</h3>
+      <ul class="plain">
+        <li>What would you want out of a folder of position-tagged sweeps: a map, a table, something else?</li>
+        <li>Has anyone else seen a NanoVNA-F V2 return a partial sweep padded with zeros? Is there firmware that fixes it?</li>
+        <li>Which other NanoVNA models should we test?</li>
+        <li>How do you keep a VNA calibration valid in the field, when the cables flex as it moves?</li>
+        <li>What's the most reliable way to find a u-blox receiver's serial speed?</li>
+      </ul>
+
+      <form class="talk" name="conversation" method="POST" action="/rf-measurement.html?sent=1#log-11" data-netlify="true" netlify-honeypot="bot-field">
+        <input type="hidden" name="form-name" value="conversation" />
+        <p class="hp"><label>Leave this empty <input name="bot-field" tabindex="-1" autocomplete="off" /></label></p>
+        <div class="row2">
+          <label>Name <span class="opt">(optional)</span><input type="text" name="name" autocomplete="name" /></label>
+          <label>Email <span class="opt">(optional, if you'd like a reply)</span><input type="email" name="email" autocomplete="email" /></label>
+        </div>
+        <label>Topic
+          <select name="topic">
+            <option>VNA/GPS toolkit: a question</option>
+            <option>VNA/GPS toolkit: a bug or a better way</option>
+            <option>VNA/GPS toolkit: an analyzer or GPS to test</option>
+            <option>VNA/GPS toolkit: something else</option>
+          </select>
+        </label>
+        <label>Message<textarea name="message" required></textarea></label>
+        <button class="send" type="submit">Send message</button>
+        <p class="form-fine">Messages come to us directly and aren't published.</p>
+      </form>
+      <p class="sent-note" id="sentNote" role="status">Message sent. Thank you. If you left an email, we'll reply there.</p>
+      <p style="margin-top:1.6rem">You can also email <a href="mailto:Hexapole6@proton.me">Hexapole6@proton.me</a> or <a href="mailto:Eodymy1@proton.me">Eodymy1@proton.me</a>, or comment on any video on <a href="https://www.youtube.com/channel/UC87ovQGCPZcjt_-19anrHyA">our YouTube channel</a>.</p>
+    </div>
+  </section>
+
+</main>
+
+<!-- ═════════════ FOOTER ═════════════ -->
+<footer>
+  <div class="foot">
+    <section aria-labelledby="f-about">
+      <h2 id="f-about">About</h2>
+      <p>Korent is a small magnetics research company in North Carolina, founded and run by an undergraduate physics student. This site is our open research notebook.</p>
+    </section>
+    <section aria-labelledby="f-contact">
+      <h2 id="f-contact">Contact</h2>
+      <ul>
+        <li><a href="mailto:Hexapole6@proton.me">Hexapole6@proton.me</a></li>
+        <li><a href="mailto:Eodymy1@proton.me">Eodymy1@proton.me</a></li>
+        <li><a href="#log-11">Send a message</a></li>
+      </ul>
+    </section>
+    <section aria-labelledby="f-videos">
+      <h2 id="f-videos">Research, videos and tools</h2>
+      <ul>
+        <li><a href="https://github.com/Eodymy/PFR-Measurement">Polarity-free repulsion research</a></li>
+        <li><a href="https://github.com/Eodymy/Variable-Dipole-Antenna">Retuning an antenna by changing its size</a></li>
+        <li><a href="https://www.youtube.com/channel/UC87ovQGCPZcjt_-19anrHyA">YouTube channel</a></li>
+        <li><a href="https://www.instagram.com/korentlw">Instagram</a></li>
+        <li><a href="https://www.tiktok.com/@korent_">TikTok</a></li>
+        <li><a href="https://github.com/Eodymy">Magnet Lab calculator</a></li>
+        <li><a href="https://github.com/Eodymy">Korent home</a></li>
+      </ul>
+    </section>
+  </div>
+
+  <section class="refs" aria-labelledby="f-refs">
+    <h2 id="f-refs">Other people's work</h2>
+    <p class="muted">Standards, references and software this toolkit builds on. The work in them belongs to their authors.</p>
+    <ol>
+      <li id="ref-1">D. M. Pozar, <em>Microwave Engineering</em>, 4th ed. (Wiley, 2012), ch. 4, "Microwave network analysis."</li>
+      <li id="ref-2">IBIS Open Forum, <em>Touchstone File Format Specification</em>, version 2.0. <a href="https://ibis.org/touchstone_ver2.0/touchstone_ver2_0.pdf">PDF</a></li>
+      <li id="ref-3">NanoVNA-Saver project, NanoVNA analysis software; our protocol code was ported from its drivers. <a href="https://github.com/NanoVNA-Saver/nanovna-saver">GitHub</a></li>
+      <li id="ref-4">NanoVNA V2 firmware and protocol. <a href="https://github.com/nanovna-v2/NanoVNA2-firmware">GitHub</a></li>
+      <li id="ref-5">u-blox, ZED-F9R module and UBX protocol documentation. <a href="https://www.u-blox.com/en/product/zed-f9r-module">Product page</a></li>
+      <li id="ref-6">SEMU Consulting, <em>pyubx2</em>, a Python parser for u-blox UBX messages. <a href="https://github.com/semuconsulting/pyubx2">GitHub</a></li>
+      <li id="ref-7"><em>pySerial</em>, serial port access for Python. <a href="https://github.com/pyserial/pyserial">GitHub</a></li>
+      <li id="ref-8">PEP 668, "Marking Python base environments as externally managed." <a href="https://peps.python.org/pep-0668/">peps.python.org</a></li>
+    </ol>
+  </section>
+  <p class="copy">© 2026 Korent. Data on this site may be reused with credit. Math typeset with KaTeX.</p>
+</footer>
+
+<script>
+/* ─────────────────────────────────────────────────────────────
+   ▼ MEDIA — how the photo and video slots work ▼
+     data-img="media/name.jpg"     → shows the photo once that file is in the repo
+     data-video="media/name.mp4"   → plays that video file once it's in the repo
+     data-youtube="VIDEO_ID"       → embeds a YouTube video (takes priority)
+   Until a file exists, the slot shows its expected file name.
+   ───────────────────────────────────────────────────────────── */
+(function () {
+  var ICON_PHOTO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1.5"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>';
+  var ICON_VIDEO = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M10 9.5v5l4.5-2.5z"/></svg>';
+  function empty(el, kind, name) {
+    el.innerHTML = '<div class="media-empty">' + (kind === 'video' ? ICON_VIDEO : ICON_PHOTO) +
+      '<span>' + (kind === 'video' ? 'Video' : 'Photo') + ' coming soon</span>' +
+      (name ? '<code>' + name + '</code>' : '') + '</div>';
+  }
+  document.querySelectorAll('.media-frame').forEach(function (el) {
+    var yt = (el.getAttribute('data-youtube') || '').trim();
+    var vid = (el.getAttribute('data-video') || '').trim();
+    var img = (el.getAttribute('data-img') || '').trim();
+    var title = el.getAttribute('data-title') || el.getAttribute('data-alt') || '';
+    if (yt) {
+      var f = document.createElement('iframe');
+      f.src = 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(yt);
+      f.title = title || 'YouTube video';
+      f.loading = 'lazy';
+      f.allow = 'accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+      f.allowFullscreen = true;
+      el.appendChild(f);
+    } else if (vid) {
+      var v = document.createElement('video');
+      v.controls = true; v.preload = 'metadata'; v.playsInline = true;
+      v.setAttribute('aria-label', title);
+      v.addEventListener('error', function () { empty(el, 'video', vid); }, true);
+      v.src = vid;
+      el.appendChild(v);
+    } else if (img) {
+      var i = new Image();
+      i.alt = el.getAttribute('data-alt') || '';
+      i.loading = 'lazy';
+      i.onerror = function () { empty(el, 'photo', img); };
+      i.src = img;
+      el.appendChild(i);
+    } else {
+      empty(el, 'photo', '');
+    }
+  });
+  if (/[?&]sent=1/.test(location.search)) document.getElementById('sentNote').classList.add('show');
+})();
+
+/* ── Math: typeset $$…$$ and \( … \) with KaTeX ── */
+document.addEventListener('DOMContentLoaded', function () {
+  if (window.renderMathInElement) {
+    renderMathInElement(document.body, {
+      delimiters: [{ left: '$$', right: '$$', display: true }, { left: '\\(', right: '\\)', display: false }],
+      throwOnError: false
+    });
+  }
+});
+
+/* ── Hero: the Korent triangle corridor (logarithmic spacing keeps the zoom seamless) ── */
+(function () {
+  var hero = document.getElementById('hero');
+  var canvas = document.getElementById('heroCanvas'), ctx = canvas.getContext('2d');
+  var W, H, cx, cy, triR, overflowLayers, totalLayers;
+  var LOG_RATIO = Math.log(1.13), VIS_LAYERS = 26, ZOOM_SPEED = 0.004, logZoom = 0, lastTime = null;
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var visible = true;
+  function resize() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = hero.clientWidth; H = hero.clientHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx = W * (W > 860 ? 0.68 : 0.5); cy = H * 0.42; triR = Math.min(W, H) * 0.40;
+    overflowLayers = Math.ceil(Math.log(Math.sqrt(W * W + H * H) * 1.6 / triR) / LOG_RATIO);
+    totalLayers = overflowLayers + VIS_LAYERS;
+    if (still) draw(0);
+  }
+  function verts(r) { return [[cx, cy - r * 0.88], [cx - r * 0.96, cy + r * 0.70], [cx + r * 0.96, cy + r * 0.70]]; }
+  function rgbAt(t) { var s = Math.pow(t, 1.75); return [~~(7 + s * 18), ~~(15 + s * 115), ~~(78 + s * 152)]; }
+  function solidAt(t, k) { var c = rgbAt(t), m = k || 1; return 'rgb(' + ~~(c[0] * m) + ',' + ~~(c[1] * m) + ',' + ~~(c[2] * m) + ')'; }
+  function alphaAt(t, k, a) { var c = rgbAt(t), m = k || 1; return 'rgba(' + ~~Math.min(255, c[0] * m) + ',' + ~~Math.min(255, c[1] * m) + ',' + ~~Math.min(255, c[2] * m) + ',' + a + ')'; }
+  function tri(v) { ctx.moveTo(v[0][0], v[0][1]); ctx.lineTo(v[1][0], v[1][1]); ctx.lineTo(v[2][0], v[2][1]); ctx.closePath(); }
+  function drawBand(oV, iV, t) {
+    var hl = 0.17 + t * 0.25, sh = 0.13 + t * 0.14;
+    ctx.beginPath(); tri(oV); ctx.moveTo(iV[0][0], iV[0][1]); ctx.lineTo(iV[2][0], iV[2][1]); ctx.lineTo(iV[1][0], iV[1][1]); ctx.closePath();
+    ctx.fillStyle = solidAt(t, 1.0); ctx.fill('evenodd');
+    ctx.beginPath(); ctx.moveTo(oV[0][0], oV[0][1]); ctx.lineTo(oV[1][0], oV[1][1]); ctx.lineTo(iV[1][0], iV[1][1]); ctx.lineTo(iV[0][0], iV[0][1]); ctx.closePath();
+    var lg = ctx.createLinearGradient((oV[0][0] + oV[1][0]) / 2, (oV[0][1] + oV[1][1]) / 2, (iV[0][0] + iV[1][0]) / 2, (iV[0][1] + iV[1][1]) / 2);
+    lg.addColorStop(0, 'rgba(170,215,255,' + hl * 0.75 + ')'); lg.addColorStop(0.45, 'rgba(85,155,255,' + hl * 0.95 + ')'); lg.addColorStop(1, 'rgba(20,65,185,' + hl * 0.28 + ')');
+    ctx.fillStyle = lg; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(oV[2][0], oV[2][1]); ctx.lineTo(oV[0][0], oV[0][1]); ctx.lineTo(iV[0][0], iV[0][1]); ctx.lineTo(iV[2][0], iV[2][1]); ctx.closePath();
+    var rg = ctx.createLinearGradient(oV[0][0], oV[0][1], oV[2][0], oV[2][1]);
+    rg.addColorStop(0, 'rgba(0,3,22,' + sh * 0.20 + ')'); rg.addColorStop(1, 'rgba(0,0,22,' + sh * 1.10 + ')');
+    ctx.fillStyle = rg; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(oV[1][0], oV[1][1]); ctx.lineTo(oV[2][0], oV[2][1]); ctx.lineTo(iV[2][0], iV[2][1]); ctx.lineTo(iV[1][0], iV[1][1]); ctx.closePath();
+    var bg = ctx.createLinearGradient(cx, oV[1][1], cx, iV[1][1]);
+    bg.addColorStop(0, 'rgba(0,0,8,' + sh * 1.55 + ')'); bg.addColorStop(0.6, 'rgba(2,10,50,' + sh * 0.55 + ')'); bg.addColorStop(1, 'rgba(4,18,70,' + sh * 0.25 + ')');
+    ctx.fillStyle = bg; ctx.fill();
+    ctx.beginPath(); tri(iV); ctx.strokeStyle = alphaAt(t, 2.8, 0.07 + t * 0.44); ctx.lineWidth = 0.55 + t * 1.55; ctx.stroke();
+    ctx.beginPath(); tri(oV); ctx.strokeStyle = 'rgba(0,0,12,0.52)'; ctx.lineWidth = 0.55; ctx.stroke();
+  }
+  function layerR(i, phase) { return triR * Math.exp(overflowLayers * LOG_RATIO + phase - i * LOG_RATIO); }
+  function draw(phase) {
+    ctx.fillStyle = '#02040c'; ctx.fillRect(0, 0, W, H);
+    var radii = []; for (var i = 0; i < totalLayers; i++) radii.push(layerR(i, phase));
+    ctx.beginPath(); tri(verts(radii[0])); ctx.fillStyle = solidAt(0, 0.92); ctx.fill();
+    for (var j = 0; j < totalLayers - 1; j++) {
+      if (radii[j + 1] < 0.3) break;
+      var t = Math.max(0, Math.min(1, (j - overflowLayers) / (VIS_LAYERS - 1)));
+      drawBand(verts(radii[j]), verts(radii[j + 1]), t);
+    }
+    var rCore = radii[totalLayers - 1];
+    if (rCore > 0.25) {
+      ctx.beginPath(); tri(verts(rCore));
+      var cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rCore * 1.6);
+      cg.addColorStop(0, 'rgba(200,250,255,1.0)'); cg.addColorStop(0.25, 'rgba(70,200,255,0.95)'); cg.addColorStop(0.7, 'rgba(18,80,220,0.55)'); cg.addColorStop(1, 'rgba(5,20,100,0.0)');
+      ctx.fillStyle = cg; ctx.fill();
+    }
+    var bloom = ctx.createRadialGradient(cx, cy, 0, cx, cy, triR * 0.22);
+    bloom.addColorStop(0, 'rgba(100,245,255,0.30)'); bloom.addColorStop(0.3, 'rgba(28,145,255,0.14)'); bloom.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = bloom; ctx.fillRect(0, 0, W, H);
+    var vig = ctx.createRadialGradient(cx, cy, triR * 0.42, cx, cy, triR * 1.7);
+    vig.addColorStop(0, 'rgba(2,4,12,0)'); vig.addColorStop(1, 'rgba(2,4,12,0.85)');
+    ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+  }
+  function frame(now) {
+    if (!lastTime) lastTime = now;
+    var dt = Math.min((now - lastTime) / 16.667, 2.5); lastTime = now;
+    if (visible) { logZoom += ZOOM_SPEED * dt; draw(logZoom % LOG_RATIO); }
+    requestAnimationFrame(frame);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+  if (!still) {
+    if ('IntersectionObserver' in window) new IntersectionObserver(function (e) { visible = e[0].isIntersecting; }).observe(hero);
+    requestAnimationFrame(frame);
+  }
+})();
+
+/* ── Recorded-data chart: crosshair + tooltip on the nearest frequency ── */
+(function () {
+  var fig = document.getElementById('s11Chart');
+  if (!fig) return;
+  var pts = JSON.parse(fig.getAttribute('data-points'));
+  var n = function (k) { return parseFloat(fig.getAttribute('data-' + k)); };
+  var W = n('w'), H = n('h'), L = n('l'), R = n('r'), T = n('t'), B = n('b');
+  var x0 = n('x0'), x1 = n('x1'), y0 = n('y0'), y1 = n('y1');
+  var X = function (f) { return L + (f - x0) / (x1 - x0) * (W - L - R); };
+  var Y = function (d) { return T + (y1 - d) / (y1 - y0) * (H - T - B); };
+  var svg = fig.querySelector('svg'), hit = svg.querySelector('.hit'), cross = svg.querySelector('.cross'),
+      dot = svg.querySelector('.dot'), tip = fig.querySelector('.tip'), wrap = fig.querySelector('.chart-wrap');
+  var fmt = function (v) { return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(2) + ' dB'; };
+  function show(evt) {
+    var pt = svg.createSVGPoint(); pt.x = evt.clientX; pt.y = evt.clientY;
+    var p = pt.matrixTransform(svg.getScreenCTM().inverse());
+    var f = x0 + (p.x - L) / (W - L - R) * (x1 - x0), best = 0;
+    for (var i = 1; i < pts.length; i++) if (Math.abs(pts[i][0] - f) < Math.abs(pts[best][0] - f)) best = i;
+    var d = pts[best], cx = X(d[0]), cy = Y(d[1]);
+    cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.setAttribute('visibility', 'visible');
+    dot.setAttribute('cx', cx); dot.setAttribute('cy', cy); dot.setAttribute('visibility', 'visible');
+    tip.innerHTML = '<b>' + d[0].toFixed(1) + ' MHz</b><br><span class="k">median</span> ' + fmt(d[1]) +
+      '<br><span class="k">range</span> ' + fmt(d[2]) + ' to ' + fmt(d[3]);
+    tip.hidden = false;
+    var scale = wrap.clientWidth / W, left = cx * scale + 12, top = cy * scale - 10;
+    if (left + tip.offsetWidth > wrap.clientWidth) left = cx * scale - tip.offsetWidth - 12;
+    tip.style.left = Math.max(0, left) + 'px'; tip.style.top = Math.max(0, top) + 'px';
+  }
+  function hide() { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); }
+  hit.addEventListener('pointermove', show);
+  hit.addEventListener('pointerdown', show);
+  hit.addEventListener('pointerleave', hide);
+})();
+</script>
+</body>
+</html>
