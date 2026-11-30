@@ -32,4 +32,4 @@ Active, hands-on work in progress. Working files stay in a private repository; t
 
 ---
 
-*By Eodymy / [Korent](https://github.com/Eodymy). Work in progress, feedback welcome.*
+*By Eodymy / [Korent](https://korent.org). Work in progress, feedback welcome.*
